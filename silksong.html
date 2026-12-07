@@ -131,6 +131,7 @@
       window.addEventListener("focus", function () {
         try { frame.focus(); } catch (_) {}
       });
+      var tipDismissTimer = null;
       if (window.location && window.location.protocol === "file:" && tip) {
         tip.classList.add("show");
         var hideTip = function () {
@@ -138,8 +139,20 @@
           try { frame.focus(); } catch (_) {}
         };
         if (tipClose) tipClose.addEventListener("click", hideTip);
-        setTimeout(hideTip, 18000);
+        tipDismissTimer = setTimeout(hideTip, 18000);
       }
+      window.addEventListener("message", function (ev) {
+        var d = ev && ev.data;
+        if (!d || d.type !== "ss-iframe-caps" || !tip) return;
+        if (d.storageBlocked) {
+          if (tipDismissTimer) { clearTimeout(tipDismissTimer); tipDismissTimer = null; }
+          var span = tip.querySelector("span");
+          if (span) {
+            span.textContent = "Browser restricted embedded storage in file:// mode (slower loads, no Offline Play). For best speed & shared saves:";
+          }
+          tip.classList.add("show");
+        }
+      });
     })();
   </script>
 </body>
