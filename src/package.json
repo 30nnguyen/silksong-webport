@@ -1,0 +1,16 @@
+{
+  "name": "silksong-webport-private",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:ghpages": "node scripts/build-ghpages.mjs",
+    "build:ghpages:local": "node scripts/build-ghpages.mjs --domains 30nnguyen.github.io,127.0.0.1,localhost --out dist/ghpages-local"
+  },
+  "devDependencies": {
+    "clean-css": "^5.3.3",
+    "html-minifier-terser": "^7.2.0",
+    "javascript-obfuscator": "^4.1.1",
+    "terser": "^5.36.0"
+  }
+}

@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <base href="./">
+    <meta charset="utf-8">
+    <title>&#8203;</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3C/svg%3E">
+    <link rel="stylesheet" href="TemplateData/style.css">
+    <!-- Persistent crash/OOM telemetry: must load BEFORE Unity so it captures early aborts. -->
+    <script src="crashtrack.js"></script>
+    <!-- Bind-animation loop diagnostic: wraps console.* BEFORE Unity so it captures all engine output. -->
+    <script src="anim-trace.js"></script>
+    <!-- L3-vs-L6 completion probe: inert console commands only (ssCompletionProbe/ssCompletionFinish). No timers, no auto-send. -->
+    <script src="ss-completion-probe.js"></script>
+    <!-- Act3-like world snapshot: inert console command only (ssAct3Snapshot). No timers, no polling, no writes. -->
+    <script src="ss-act3-probe.js"></script>
+    <!-- Local-only renderer probe. It is inert unless the URL includes ?pinkdiag=1. -->
+    <script src="tool-pink-diag.js"></script>
+    <script src="ui-capture.js"></script>
+    <!-- Save import/export: ssSave helpers + on-page panel (bottom-right). -->
+    <script src="save-tools.js"></script>
+    <script src="save-ui.js"></script>
+    <!-- Native per-slot Rewind checkpoint writer (Restore_Points{slot}) -->
+    <script src="ss-save-autocopy.js"></script>
+    <!-- Freeze the engine while the window is unfocused; resumes immediately on return.
+         Must load BEFORE Unity: it wraps setInterval to catch the engine's tick driver. -->
+    <script src="pause-on-blur.js"></script>
+    <style>
+      #mem {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        z-index: 99999;
+        background: rgba(11, 13, 17, 0.88);
+        color: #58d5c9;
+        border: 1px solid #262e3a;
+        border-radius: 6px;
+        font: 11px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+        padding: 5px 8px;
+        white-space: pre-wrap;
+        max-width: min(72ch, calc(100vw - 16px));
+        overflow-wrap: anywhere;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="mem">mem: waiting…</div>
+    <div id="unity-container">
+      <canvas id="unity-canvas" width=960 height=600 tabindex="-1"></canvas>
+      <div id="ss-boot-screen" role="status" aria-live="polite">
+        <div id="unity-loading-bar">
+          <progress id="ss-boot-progress" class="ss-progress-ring" max="100" value="0" aria-label="Loading progress" aria-valuetext="0%"></progress>
+          <span id="ss-boot-pct" aria-hidden="true">0%</span>
+          <div id="unity-progress-bar-empty"><div id="unity-progress-bar-full"></div></div>
+        </div>
+        <div id="loading-text">Loading engine…</div>
+        <div id="ss-boot-detail">local session</div>
+        <a id="ss-boot-star" href="https://github.com/30nnguyen/silksong-webport" target="_blank" rel="noopener noreferrer">★ star 30nnguyen/silksong-webport on github</a>
+      </div>
+      <div id="unity-warning"></div>
+    </div>
+<script>
+// --- PERFORMANCE: clamp render resolution -------------------------------
+var RENDER_SCALE = 1.0;
+var _renderScaleSource = "default";
+try {
+  var _savedRs = parseFloat(localStorage.getItem("ss_render_scale"));
+  if (Number.isFinite(_savedRs) && _savedRs >= 0.25 && _savedRs <= 2.0) {
+    RENDER_SCALE = _savedRs;
+    _renderScaleSource = "saved";
+  }
+} catch (_rse0) {}
+try {
+  var _rsq = parseFloat(new URLSearchParams(window.location.search).get('renderscale'));
+  if (Number.isFinite(_rsq) && _rsq >= 0.25 && _rsq <= 2.0) {
+    RENDER_SCALE = _rsq;
+    _renderScaleSource = "query";
+  }
+} catch (_rse) {}
+RENDER_SCALE = Math.max(0.5, RENDER_SCALE);
+window.__ssAppliedRenderScale = RENDER_SCALE;
+window.__ssRenderScaleSource = _renderScaleSource;
+(function () {
+  const real = window.devicePixelRatio || 1;
+  const capped = Math.max(0.5, Math.min(real, RENDER_SCALE));
+  try {
+    Object.defineProperty(window, "devicePixelRatio", { get: () => capped, configurable: true });
+  } catch (e) {
+    window.devicePixelRatio = capped;
+  }
+  console.log("[perf] devicePixelRatio " + real + " -> " + capped + " (RENDER_SCALE=" + RENDER_SCALE + ")");
+})();
+// ------------------------------------------------------------------------
+
+(function () {
+  const bootScreen = document.getElementById("ss-boot-screen");
+  const progressRing = document.getElementById("ss-boot-progress");
+  const pctEl = document.getElementById("ss-boot-pct");
+  const loadingText = document.getElementById("loading-text");
+  const detailEl = document.getElementById("ss-boot-detail");
+  const progressBarFull = document.getElementById("unity-progress-bar-full");
+
+  // Strictly monotonic, single-source-of-truth linear progress controller.
+  // Drives both the circular ring (--_ring-val) and numeric text (#ss-boot-pct)
+  // together on the exact same animation frame so they can never disagree.
+  let phase = "boot"; // 'boot' | 'pass2' | 'premenu' | 'intro_wait' | 'intro_finish' | 'intro' | 'menuload' | 'finishing' | 'done'
+  let targetPct = 0;
+  let displayedPct = 0;
+  let maxPass1P = 0;
+  let pass1Done = false;
+  let pass2BasePct = 24;
+  let menuloadFresh = false;
+  let aaBytesLoaded = 0;
+  let gapABaseBytes = 0;
+  let gapBBaseBytes = 0;
+  let introWaitTimer = null;
+  let hideToken = 0;
+  let rafId = 0;
+  let lastTick = performance.now();
+  const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  function setLabels(caption, detail) {
+    if (loadingText && caption !== undefined) loadingText.textContent = caption;
+    if (detailEl && detail !== undefined) detailEl.textContent = detail;
+  }
+
+  function renderPct(val) {
+    const clamped = Math.min(100, Math.max(0, Number(val) || 0));
+    const rounded = Math.round(clamped);
+    if (progressRing) {
+      progressRing.value = clamped;
+      progressRing.setAttribute("aria-valuetext", rounded + "%");
+      progressRing.style.setProperty("--_ring-val", clamped.toFixed(2));
+      progressRing.style.setProperty("--progress-value", clamped.toFixed(2));
+    }
+    if (progressBarFull) progressBarFull.style.width = clamped.toFixed(1) + "%";
+    if (pctEl) pctEl.textContent = rounded + "%";
+  }
+
+  function advanceTarget(nextVal, ceiling) {
+    const cap = ceiling !== undefined ? ceiling : 100;
+    const clamped = Math.min(cap, Math.max(0, Number(nextVal) || 0));
+    if (clamped > targetPct) targetPct = clamped;
+  }
+
+  function fadeOutAfterFrames(frames) {
+    const token = ++hideToken;
+    let remaining = frames || 2;
+    function step() {
+      if (token !== hideToken) return;
+      if (--remaining > 0) {
+        requestAnimationFrame(step);
+        return;
+      }
+      if (bootScreen) bootScreen.classList.add("ss-boot-hidden");
+    }
+    requestAnimationFrame(step);
+  }
+
+  function ensureLoop() {
+    if (rafId || phase === "done" || phase === "intro") return;
+    lastTick = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    rafId = 0;
+    if (phase === "done" || phase === "intro") return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000));
+    lastTick = now;
+
+    // Continuous asymptotic CPU-work creep (never hits a hard wall on slow cold loads)
+    if (phase === "boot" && pass1Done && targetPct < 29) {
+      const creep = (29 - targetPct) * 0.22;
+      targetPct = Math.min(29, targetPct + creep * dt);
+    } else if (phase === "premenu" && targetPct < 97.5) {
+      const creep = targetPct < 78 ? 0.65 : (97.5 - targetPct) * 0.085;
+      targetPct = Math.min(97.5, targetPct + creep * dt);
+    } else if (phase === "intro_wait" && targetPct < 98) {
+      targetPct = Math.min(98, targetPct + (98 - targetPct) * 0.25 * dt);
+    } else if (phase === "menuload") {
+      if (menuloadFresh) {
+        if (targetPct < 97) {
+          const creep = (97 - targetPct) * 0.24;
+          targetPct = Math.min(97, targetPct + creep * dt);
+        }
+      } else if (targetPct < 99.0) {
+        const creep = (99.0 - targetPct) * 0.22;
+        targetPct = Math.min(99.0, targetPct + creep * dt);
+      }
+    }
+
+    // Bounded linear constant-velocity slew so displayedPct never jumps wildly
+    const gap = targetPct - displayedPct;
+    if (gap > 0.01) {
+      if (phase === "finishing" || phase === "intro_finish") {
+        const fastRate = reducedMotion ? 300 : Math.min(95, Math.max(48, gap * 5.5));
+        displayedPct = Math.min(targetPct, displayedPct + fastRate * dt);
+      } else {
+        const rate = reducedMotion ? 120 : Math.min(26, Math.max(7, gap * 2.0));
+        displayedPct = Math.min(targetPct, displayedPct + rate * dt);
+      }
+    }
+
+    renderPct(displayedPct);
+
+    if (phase === "intro_finish" && displayedPct >= 99.6) {
+      displayedPct = 100;
+      renderPct(100);
+      phase = "intro";
+      fadeOutAfterFrames(2);
+      return;
+    }
+    if (phase === "finishing" && displayedPct >= 99.6) {
+      displayedPct = 100;
+      renderPct(100);
+      phase = "done";
+      fadeOutAfterFrames(2);
+      return;
+    }
+
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function revealFreshLoader(caption, detail, startPct) {
+    hideToken++;
+    if (bootScreen) bootScreen.classList.remove("ss-boot-hidden");
+    displayedPct = Math.max(0, startPct || 0);
+    targetPct = Math.max(displayedPct, startPct || 0);
+    setLabels(caption, detail);
+    renderPct(displayedPct);
+    ensureLoop();
+  }
+
+  window.__ssUpdateBootUI = function (pct, caption) {
+    if (phase !== "boot") return;
+    if (pct !== undefined) {
+      const scaled = Math.min(4, Math.max(0, (Number(pct) / 15) * 4));
+      advanceTarget(scaled, 4);
+    }
+    if (caption !== undefined) setLabels(caption, "verifying shell");
+    ensureLoop();
+  };
+
+  // Non-intrusive StreamingAssets byte observer (Content-Length header only, zero body clone RAM)
+  const rawFetch = window.fetch;
+  if (typeof rawFetch === "function") {
+    window.fetch = function (input, init) {
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const p = rawFetch.apply(this, arguments);
+      if ((phase === "premenu" || phase === "menuload") && /StreamingAssets\/aa\//i.test(url)) {
+        p.then(function (res) {
+          try {
+            if (!res || !res.ok || !res.headers) return;
+            const cl = parseInt(res.headers.get("content-length") || "0", 10);
+            if (!(cl > 0)) return;
+            aaBytesLoaded += cl;
+            if (phase === "premenu") {
+              const streamed = aaBytesLoaded - gapABaseBytes;
+              const frac = Math.min(1, streamed / (1880 * 1048576));
+              advanceTarget(44 + frac * 38, 82);
+              setLabels("Loading core archives…", Math.round(streamed / 1048576) + " MB");
+              ensureLoop();
+            } else if (phase === "menuload") {
+              const streamed = aaBytesLoaded - gapBBaseBytes;
+              if (menuloadFresh) {
+                const frac = Math.min(1, streamed / (40 * 1048576));
+                advanceTarget(10 + frac * 80, 92);
+              } else {
+                const frac = Math.min(1, streamed / (25 * 1048576));
+                advanceTarget(84 + frac * 12, 96);
+              }
+              setLabels("Loading title menu…", (streamed / 1048576).toFixed(1) + " MB");
+              ensureLoop();
+            }
+          } catch (_) {}
+        }).catch(function () {});
+      }
+      return p;
+    };
+  }
+
+  window.__ssNotifyBootStage = function (stage) {
+    if (stage === "premenu-scene-started") {
+      if (phase === "boot" || phase === "pass2" || phase === "premenu") {
+        phase = "intro_wait";
+        advanceTarget(84, 93);
+        ensureLoop();
+        if (introWaitTimer) clearTimeout(introWaitTimer);
+        // Wait briefly to see if returning-user menu-title-loading immediately follows (~30ms).
+        // If not, Language Select is active on first launch: finish to 100% and reveal it cleanly.
+        introWaitTimer = setTimeout(function () {
+          introWaitTimer = null;
+          if (phase !== "intro_wait") return;
+          phase = "intro_finish";
+          targetPct = 100;
+          setLabels("Loading core archives…", "ready");
+          ensureLoop();
+        }, 160);
+      }
+    } else if (stage === "menu-title-loading") {
+      if (phase === "done" || phase === "finishing") return;
+      if (introWaitTimer) { clearTimeout(introWaitTimer); introWaitTimer = null; }
+      gapBBaseBytes = aaBytesLoaded;
+      if (phase === "intro" || (bootScreen && bootScreen.classList.contains("ss-boot-hidden"))) {
+        // Returning from first-run Language Select: start a clean 0->100% menu loader
+        menuloadFresh = true;
+        phase = "menuload";
+        revealFreshLoader("Loading title menu…", "preparing menu", 2);
+        advanceTarget(14, 94);
+      } else {
+        // Seamless single-bar continuation on returning runs (no jump to 100% / reset to 4%!)
+        menuloadFresh = false;
+        hideToken++;
+        if (bootScreen) bootScreen.classList.remove("ss-boot-hidden");
+        phase = "menuload";
+        advanceTarget(Math.max(targetPct + 1, 86), 97);
+        setLabels("Loading title menu…", "preparing menu");
+        ensureLoop();
+      }
+    } else if (stage === "menu-title-ready") {
+      if (introWaitTimer) { clearTimeout(introWaitTimer); introWaitTimer = null; }
+      phase = "finishing";
+      targetPct = 100;
+      setLabels("Loading title menu…", "ready");
+      ensureLoop();
+    }
+  };
+
+  window.__ssOnEngineCreated = function () {
+    if (phase === "boot" || phase === "pass2") {
+      phase = "premenu";
+      gapABaseBytes = aaBytesLoaded;
+      advanceTarget(44, 84);
+      setLabels("Loading core archives…", "loading bundles");
+      ensureLoop();
+    }
+  };
+
+  window.__ssSetBootProgress = function (p) {
+    if (phase !== "boot" && phase !== "pass2") return;
+    const clampedP = Math.min(1, Math.max(0, Number(p) || 0));
+    if (phase === "boot") {
+      if (clampedP > maxPass1P) maxPass1P = clampedP;
+      // Unity's loader starts a second 0..1 progress pass for the 483 MB core preload pack.
+      // Detect that reset and continue smoothly forward instead of jumping backwards!
+      if (maxPass1P >= 0.45 && clampedP < maxPass1P - 0.12) {
+        phase = "pass2";
+        pass2BasePct = Math.max(24, targetPct);
+        advanceTarget(pass2BasePct + clampedP * Math.max(12, 44 - pass2BasePct), 45);
+        setLabels("Loading game data…", "streaming core pack");
+        ensureLoop();
+        return;
+      }
+      const frac = Math.min(1, clampedP / 0.9);
+      advanceTarget(4 + frac * 14, 18);
+      if (clampedP >= 0.89) {
+        pass1Done = true;
+        setLabels("Loading engine…", "compiling runtime");
+      } else {
+        setLabels("Loading engine…", "downloading runtime");
+      }
+      ensureLoop();
+    } else if (phase === "pass2") {
+      advanceTarget(pass2BasePct + clampedP * Math.max(12, 44 - pass2BasePct), 45);
+      setLabels("Loading game data…", "streaming core pack");
+      ensureLoop();
+    }
+  };
+
+  renderPct(0);
+  ensureLoop();
+})();
+
+const loadingText = document.querySelector("#loading-text");
+const memEl = document.querySelector("#mem");
+let unityInstance = null;
+let peakHeap = 0;
+
+const SS_HEAP_MAX = 4278190080;
+function fmtMB(b){ return (b/1048576).toFixed(1); }
+setInterval(() => {
+  let line1="WASM capacity: unknown", line2="Last need: unknown", fps=0;
+  try {
+    const oom = window.__ssOomMetrics && typeof window.__ssOomMetrics.latest === "function"
+      ? window.__ssOomMetrics.latest() : null;
+    fps = oom?.fps ?? 0;
+    const M=(unityInstance && unityInstance.Module)||window.Module;
+    const cap=M?.HEAPU8?.length;
+    if (oom && oom.ready) {
+      peakHeap=Math.max(peakHeap, oom.committedBytes);
+      line1="OOM Left: "+oom.oomLeftPct.toFixed(1)+"% ("+oom.reusableFreeMB.toFixed(1)+" MiB free | span "+oom.largestContiguousMB.toFixed(1)+" MiB | dlm "+oom.dlmallocFreeMB.toFixed(1)+"M | pool "+oom.unityUnusedReservedMB.toFixed(1)+"M) | cap "+fmtMB(oom.committedBytes)+"/"+fmtMB(SS_HEAP_MAX);
+    } else if (Number.isFinite(cap)) {
+      peakHeap=Math.max(peakHeap,cap);
+      line1="WASM MiB: cap "+fmtMB(cap)+" / "+fmtMB(SS_HEAP_MAX)+" | left "+fmtMB(SS_HEAP_MAX-cap)+" | peak "+fmtMB(peakHeap);
+    }
+    const B=window.__ssMemoryBudget;
+    if (Number.isFinite(B?.request)&&Number.isFinite(B?.old)) {
+      line2="Last need: "+fmtMB(B.request)+" MiB (+"+fmtMB(Math.max(0,B.request-B.old))+" needed) | "+B.outcome;
+    }
+  } catch (_) {}
+  let line3="JS: unknown";
+  try { if(Number.isFinite(performance.memory?.usedJSHeapSize))line3="JS: "+fmtMB(performance.memory.usedJSHeapSize)+" MiB"; } catch (_) {}
+  line3+=" | peak "+fmtMB(peakHeap)+" MiB | fps "+fps;
+  const canvas=document.querySelector("#unity-canvas");
+  if(canvas?.width)line3+=" | "+canvas.width+"x"+canvas.height;
+  memEl.textContent=line1+"\n"+line2+" | next load: unknown\n"+line3;
+},1000);
+
+function unityShowBanner(msg, type){
+  if (window.ssTrackBanner) try { window.ssTrackBanner(msg, type); } catch(e){}
+  const w = document.querySelector("#unity-warning");
+  const div = document.createElement('div');
+  div.textContent = String(msg == null ? "" : msg);
+  div.style = (type=='error') ? 'border-left:3px solid #d15858;padding:6px 8px;margin:4px 0;' :
+              (type=='warning') ? 'border-left:3px solid #d8a964;padding:6px 8px;margin:4px 0;' : 'padding:6px 8px;';
+  w.appendChild(div); w.style.display='block';
+  console.log("[BANNER:"+type+"] "+msg);
+}
+
+const buildUrl = "Build";
+const config = {
+  dataUrl: buildUrl + "/w-pt.data.unityweb",
+  frameworkUrl: buildUrl + "/w-pt.framework.js.unityweb",
+  codeUrl: buildUrl + "/w-pt.wasm.unityweb",
+  streamingAssetsUrl: "StreamingAssets",
+  companyName: "",
+  productName: "",
+  productVersion: "1.0",
+  showBanner: unityShowBanner,
+  cacheControl: function (url) { return "no-store"; },
+};
+
+const script = document.createElement("script");
+script.src = "Build/w-pt.loader.js";
+script.onerror = () => {
+  if (loadingText) loadingText.textContent = "Could not load the game loader. Reload the page to retry.";
+};
+script.onload = () => {
+  createUnityInstance(document.querySelector("#unity-canvas"), config, (p) => {
+    if (window.__ssSetBootProgress) window.__ssSetBootProgress(p);
+  }).then((inst) => {
+    unityInstance = inst;
+    window.unityInstance = inst;
+    if (window.__toolPinkDiag) window.__toolPinkDiag.arm(document.querySelector("#unity-canvas"));
+    if (window.__ssOnEngineCreated) window.__ssOnEngineCreated();
+    console.log("[harness] Unity instance ready");
+  }).catch((e) => {
+    if (loadingText) loadingText.textContent = "Error: " + e;
+    console.error(e);
+  });
+};
+document.body.appendChild(script);
+</script>
+  </body>
+</html>

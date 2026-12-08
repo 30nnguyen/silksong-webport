@@ -124,7 +124,7 @@ You can also drag & drop a **screenshot** or a **`.dat` save backup** (`Ctrl + S
 - **[Troubleshooting & Browser Tips](docs/TROUBLESHOOTING.md)** — WebGPU vs. WebGL 2, laptop Render Scale tips, offline caching, and save backup/import help.
 
 > [!NOTE]
-> This public repository hosts the project documentation, standalone [`silksong.html`](silksong.html) launcher, and public issue tracker. Source code is kept private to prevent unauthorized re-hosting/ad-wrapping; the playable build is hosted publicly at **[https://d1qh2ou2210k6v.cloudfront.net/](https://d1qh2ou2210k6v.cloudfront.net/)** (open to everyone, subject to monthly AWS free-tier limits).
+> The unobfuscated webport client, Unity loader patches, Service Worker & offline verifier, save/rewind tooling, crash diagnostics, and build scripts are open-sourced in **[`src/`](src/)**. Copyrighted Unity game binaries (`Build/*.unityweb`) and `StreamingAssets/` bundles are intentionally excluded; the playable build is hosted publicly at **[https://d1qh2ou2210k6v.cloudfront.net/](https://d1qh2ou2210k6v.cloudfront.net/)** (and standalone [`silksong.html`](silksong.html) launcher).
 
 ---
 
