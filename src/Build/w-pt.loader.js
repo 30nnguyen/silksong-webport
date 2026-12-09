@@ -6533,7 +6533,9 @@ function prepareSceneArchiveForFileLoading(mod, download) {
             idleNeighborWarms: 0,
             idleNeighborPagesQueued: 0,
             pendingFastSkip: false,
-            fastSkipYields: 0
+            fastSkipYields: 0,
+            endingReliefRuns: 0,
+            lastSceneName: ''
           });
           if (isPreFetchLive) {
             stage1016.preFetchSkips++;
@@ -6545,13 +6547,27 @@ function prepareSceneArchiveForFileLoading(mod, download) {
           if (!stage1016.lastClearWasmBytes && wasmNow1016) {
             stage1016.lastClearWasmBytes = wasmNow1016;
           }
+          var _curSc1016 = '';
+          try {
+            if (b && state.gmPtr && isValidHeapPtr(b, (state.gmPtr + 28) >>> 0, 4)) {
+              var _snPtr1016 = readU32(b, (state.gmPtr + 24) >>> 0);
+              if (_snPtr1016) _curSc1016 = normSceneName1005(readManagedString919(b, new DataView(b), _snPtr1016));
+            }
+            if (!_curSc1016 && root.__ssEngineBridge && typeof root.__ssEngineBridge.getState === 'function') {
+              _curSc1016 = root.__ssEngineBridge.getState().sceneName || '';
+            }
+          } catch (_) {}
+          var _heavyEndRe1016 = /^(?:Cinematic_Ending_|End_Credits|End_Game_Completion|Cradle_03|Abyss_Cocoon)/i;
+          var _isHeavyEndScene1016 = _heavyEndRe1016.test(_curSc1016 || '') || _heavyEndRe1016.test(stage1016.lastSceneName || '');
+          if (_curSc1016) stage1016.lastSceneName = _curSc1016;
           var _m1016 = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 0;
           var _cros1016 = typeof navigator !== 'undefined' && /CrOS/i.test(navigator.userAgent || '');
           var _nonS3tc1016 = Boolean(root.__ssNonS3tcDownsample && root.__ssNonS3tcDownsample.active);
-          var _veryLowRam1016 = Boolean(_m1016 && _m1016 <= 4);
+          var _veryLowRam1016 = Boolean(_m1016 && _m16Le4(_m1016));
+          function _m16Le4(v) { return Boolean(v && v <= 4); }
           var _lowRam1016 = Boolean(_veryLowRam1016 || _nonS3tc1016 || (_cros1016 && _m1016 && _m1016 <= 8));
-          var _clearEveryN = _veryLowRam1016 ? 2 : (_lowRam1016 ? 4 : 12);
-          var _highWasm1016 = _veryLowRam1016 ? (1750 * 1048576) : (_lowRam1016 ? (1900 * 1048576) : (2100 * 1048576));
+          var _clearEveryN = _veryLowRam1016 ? 1 : (_lowRam1016 ? 2 : 12);
+          var _highWasm1016 = _veryLowRam1016 ? (1600 * 1048576) : (_lowRam1016 ? (1750 * 1048576) : (2100 * 1048576));
           var _growTrig1016 = _veryLowRam1016 ? (48 * 1048576) : (_lowRam1016 ? (96 * 1048576) : (128 * 1048576));
           var _gpuGrowTrig1016 = _veryLowRam1016 ? 96 : (_lowRam1016 ? 140 : 256);
           var _gpuAbsTrig1016 = _veryLowRam1016 ? 650 : (_lowRam1016 ? 950 : 1500);
@@ -6563,21 +6579,23 @@ function prepareSceneArchiveForFileLoading(mod, download) {
             stage1016.lastClearGpuMB = _gpuNow1016;
           }
           var _gpuDelta1016 = (_gpuNow1016 > 0 && stage1016.lastClearGpuMB > 0) ? (_gpuNow1016 - stage1016.lastClearGpuMB) : 0;
+          var _roomGate1016 = _lowRam1016 ? true : (stage1016.roomsSinceClear >= 1);
           var _oomLow1016 = Boolean(_oomSnap1016 && (
             (Number.isFinite(_oomSnap1016.wasmHeadroomPct) && _oomSnap1016.wasmHeadroomPct < 35) ||
             (_gpuDelta1016 >= _gpuGrowTrig1016) ||
-            (_gpuNow1016 >= _gpuAbsTrig1016 && stage1016.roomsSinceClear >= 1) ||
-            (_estAbsTrig1016 > 0 && Number.isFinite(_oomSnap1016.estChromeTotalMB) && _oomSnap1016.estChromeTotalMB >= _estAbsTrig1016 && stage1016.roomsSinceClear >= 1) ||
-            (_lowRam1016 && Number.isFinite(_oomSnap1016.oomLeftPct) && _oomSnap1016.oomLeftPct < 25 && stage1016.roomsSinceClear >= 1) ||
-            (_lowRam1016 && _oomSnap1016.level === 'critical' && stage1016.roomsSinceClear >= 1)
+            (_gpuNow1016 >= _gpuAbsTrig1016 && _roomGate1016) ||
+            (_estAbsTrig1016 > 0 && Number.isFinite(_oomSnap1016.estChromeTotalMB) && _oomSnap1016.estChromeTotalMB >= _estAbsTrig1016 && _roomGate1016) ||
+            (_lowRam1016 && Number.isFinite(_oomSnap1016.oomLeftPct) && _oomSnap1016.oomLeftPct < 25) ||
+            (_lowRam1016 && _oomSnap1016.level === 'critical')
           ));
           var needFullClear1016 =
             !config.enableGuardC_ClearMemory ||
             state.gmPtr === 0 ||
+            _isHeavyEndScene1016 ||
             _oomLow1016 ||
             stage1016.roomsSinceClear >= _clearEveryN ||
             (wasmNow1016 - stage1016.lastClearWasmBytes) >= _growTrig1016 ||
-            (wasmNow1016 >= _highWasm1016 && stage1016.roomsSinceClear >= 2);
+            (wasmNow1016 >= _highWasm1016 && (_lowRam1016 || stage1016.roomsSinceClear >= 2));
           if (!needFullClear1016) {
             stage1016.roomsSinceClear++;
             stage1016.fastSkips++;
@@ -6593,15 +6611,15 @@ function prepareSceneArchiveForFileLoading(mod, download) {
           b = getMemoryBuffer(mod);
           try {
             if (mod && typeof mod.__ssTrimAudioCache === 'function') {
-              mod.__ssTrimAudioCache(_veryLowRam1016 ? (8 * 1048576) : (_lowRam1016 ? (16 * 1048576) : (32 * 1048576)));
+              mod.__ssTrimAudioCache(_veryLowRam1016 ? (6 * 1048576) : (_lowRam1016 ? (8 * 1048576) : (32 * 1048576)));
             }
           } catch (_) {}
           try {
             if (mod && typeof mod.__ssTrimPagedCache === 'function') {
               var _pagedMax1016 = (mod.__ssPagedCache && typeof mod.__ssPagedCache.getStats === 'function')
                 ? (mod.__ssPagedCache.getStats().maxBytes || 0) : 0;
-              var _pagedCap1016 = _veryLowRam1016 ? (20 * 1048576)
-                : (_lowRam1016 ? (48 * 1048576) : Math.max(128 * 1048576, Math.round(_pagedMax1016 * 0.75)));
+              var _pagedCap1016 = _veryLowRam1016 ? (12 * 1048576)
+                : (_lowRam1016 ? (16 * 1048576) : Math.max(128 * 1048576, Math.round(_pagedMax1016 * 0.75)));
               mod.__ssTrimPagedCache(_pagedCap1016);
             }
           } catch (_) {}
@@ -13975,12 +13993,37 @@ const AUTO_NS954 = '__ssDepartureReconciler954';
     var oomApi = root.__ssOomMetrics;
     if (!oomApi || typeof oomApi.subscribe !== 'function') return;
     var lastSilentTrimAt = 0;
+    var lastReliefScene = '';
+    var lastEndingReliefAt = 0;
     oomApi.subscribe(function (snap) {
       if (!snap || !snap.ready || !Number.isFinite(snap.oomLeftPct)) return;
       var st = getState();
       if (!st.ready) return;
       var nowMs = Date.now();
+      var scNow = st.sceneName || '';
+      if (scNow && scNow !== lastReliefScene) {
+        lastReliefScene = scNow;
+        if (/^(?:Cinematic_Ending_|End_Credits|End_Game_Completion)/i.test(scNow) &&
+            !reclaimInFlight && (nowMs - lastEndingReliefAt) > 2500) {
+          lastEndingReliefAt = nowMs;
+          setTimeout(function () {
+            if (reclaimInFlight) return;
+            try {
+              if (root.__ssStage1016) {
+                root.__ssStage1016.endingReliefRuns = (root.__ssStage1016.endingReliefRuns || 0) + 1;
+              }
+            } catch (_) {}
+            reclaimMemory('ending-scene:' + scNow).catch(function () {});
+          }, 600);
+          return;
+        }
+      }
       var evictablePcm = Number.isFinite(snap.evictablePcmMB) ? snap.evictablePcmMB : snap.audioPcmMB;
+      if (st.gameState === 7 && (snap.oomLeftPct < 15 || snap.level === 'critical') &&
+          !reclaimInFlight && (nowMs - lastReclaimAt) > 60000) {
+        reclaimMemory('auto-cutscene-low-memory').catch(function () {});
+        return;
+      }
       if (st.gameState !== 1 && st.gameState !== 5) {
         var mod1016 = getMod();
         var pagedMaxMB1016 = 72;
@@ -13990,19 +14033,22 @@ const AUTO_NS954 = '__ssDepartureReconciler954';
             if (ps1016 && ps1016.maxBytes > 0) pagedMaxMB1016 = ps1016.maxBytes / 1048576;
           }
         } catch (_) {}
-        var wasmTight1016 = (Number.isFinite(snap.wasmHeadroomPct) && snap.wasmHeadroomPct < 40) || snap.level === 'critical';
-        var needAudioTrim = Number.isFinite(evictablePcm) && evictablePcm > (wasmTight1016 ? 24 : 56);
+        var tight1016 = (Number.isFinite(snap.wasmHeadroomPct) && snap.wasmHeadroomPct < 40) ||
+          snap.bottleneck === 'RAM' || snap.level === 'critical';
+        var needAudioTrim = Number.isFinite(evictablePcm) && evictablePcm > (tight1016 ? 16 : 56);
         var needPagedTrim = Number.isFinite(snap.pagedCacheMB) &&
-          ((wasmTight1016 && snap.pagedCacheMB > Math.max(20, pagedMaxMB1016 * 0.5)) ||
+          ((tight1016 && snap.pagedCacheMB > (snap.bottleneck === 'RAM' ? 24 : Math.max(20, pagedMaxMB1016 * 0.5))) ||
            snap.pagedCacheMB > pagedMaxMB1016 + 8);
         if ((needAudioTrim || needPagedTrim) && (nowMs - lastSilentTrimAt) > 30000) {
           lastSilentTrimAt = nowMs;
           try {
             if (mod1016 && typeof mod1016.__ssTrimAudioCache === 'function' && needAudioTrim) {
-              mod1016.__ssTrimAudioCache((wasmTight1016 ? 12 : 24) * 1048576);
+              mod1016.__ssTrimAudioCache((tight1016 ? 8 : 24) * 1048576);
             }
             if (mod1016 && typeof mod1016.__ssTrimPagedCache === 'function' && needPagedTrim) {
-              var trimTargetMB = wasmTight1016 ? Math.max(12, Math.round(pagedMaxMB1016 * 0.4)) : Math.round(pagedMaxMB1016 * 0.85);
+              var trimTargetMB = tight1016
+                ? (snap.bottleneck === 'RAM' ? 16 : Math.max(12, Math.round(pagedMaxMB1016 * 0.4)))
+                : Math.round(pagedMaxMB1016 * 0.85);
               mod1016.__ssTrimPagedCache(trimTargetMB * 1048576);
             }
           } catch (_) {}

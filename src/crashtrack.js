@@ -7,7 +7,7 @@
   if (window.__ssCrashtrackInstalled) return;
   window.__ssCrashtrackInstalled = true;
 
-  const VERSION = "v5-1017";
+  const VERSION = "v5-1018";
   const HEAP_MAX = 4278190080; // 4080.0 MiB hard ceiling in w-pt.framework.js.unityweb
   const WASM_TRANSITION_RESERVE = 256 * 1048576; // 256 MiB contiguous spike reserve (Bell Beast / area swaps)
   const JS_HEAP_RESERVE = 128 * 1048576;
@@ -1405,7 +1405,9 @@
       warning = bottleneck === "JS"
         ? "JS heap critical (" + oomLeftPct.toFixed(1) + "% left)"
         : bottleneck === "RAM"
-          ? "Device RAM critical (~" + (estChromeTotalMB / 1024).toFixed(1) + " GB used)"
+          ? (oomLeftPct < 10
+              ? "Device RAM low (~" + (estChromeTotalMB / 1024).toFixed(1) + " GB) — save at bench & reload tab soon"
+              : "Device RAM critical (~" + (estChromeTotalMB / 1024).toFixed(1) + " GB used)")
           : largestContiguousBytes < 140 * 1048576
             ? "Contiguous WASM span critical (" + mb(largestContiguousBytes) + " MiB)"
             : "WASM headroom critical (" + oomLeftPct.toFixed(1) + "% left)";
@@ -1593,6 +1595,7 @@
       estTot: oom.estChromeTotalMB || oom.estTotalMB,
       peak: mb(peakHeap),
       oomLeftPct: oom.oomLeftPct,
+      wasmPct: oom.wasmHeadroomPct,
       bn: oom.bottleneck || "WASM",
       freeMB: oom.usableWasmFreeMB ?? oom.reusableFreeMB,
       maxSpanMB: oom.largestContiguousMB,
@@ -1686,6 +1689,8 @@
       (memfs.errors || []).join("\n");
 
     const oomPct = last.oomLeftPct != null ? last.oomLeftPct : d.minOomLeftPct;
+    const bn = last.bn || "WASM";
+    const wasmPct = last.wasmPct != null ? last.wasmPct : (bn !== "RAM" ? oomPct : null);
     const maxSpan = last.maxSpanMB != null ? last.maxSpanMB : d.minMaxSpanMB;
     const estTotal = Math.max(d.peakEstTotalMB || 0, last.estTot || 0,
       Math.round(((last.heap || d.peakMB || 0) + (memfs.totalMB || 0) + ((d.sceneArchive && d.sceneArchive.mb) || 0)) * 10) / 10);
@@ -1703,6 +1708,17 @@
     const realErrors = errors.filter(function (e) { return e.kind !== "console:warn"; });
     if (!isCrash && !fatal) {
       if (oomPct != null && oomPct < 15) {
+        if (bn === "RAM") {
+          const wasmNote = wasmPct != null ? (wasmPct + "%") : (last.freeMB != null ? (last.freeMB + " MB") : "?");
+          return {
+            code: "ACTIVE_LOW_DEVICE_RAM",
+            confidence: "medium",
+            summary: "Session is running, but device RAM headroom is low (" + oomPct + "% left, ~" + estTotal +
+              " MB est" + (devMem ? " on ~" + devMem + " GB device" : "") + "; WASM heap still has " + wasmNote + " free).",
+            tip: "Click ✦ Free Memory in Settings, lower Scale to 0.5x, or save at a bench and reload the tab after long sessions.",
+            evidence: ["oomLeft=" + oomPct + "% (RAM)", "wasmLeft=" + wasmNote, "maxSpan=" + (maxSpan ?? "?") + "MB", "estTotal=" + estTotal + "MB"],
+          };
+        }
         return {
           code: "ACTIVE_LOW_WASM_HEADROOM",
           confidence: "medium",
@@ -1775,13 +1791,14 @@
 
     if ((fatal && fatal.kind === "WASM_OOM_OR_FRAGMENTATION") ||
         /Cannot enlarge memory|Out of memory|abort\(OOM\)|WebAssembly\.Memory\.grow/i.test(allErrText) ||
-        (oomPct != null && oomPct < 10) ||
+        (bn !== "RAM" && oomPct != null && oomPct < 10) ||
+        (wasmPct != null && wasmPct < 10) ||
         (maxSpan != null && maxSpan < 96)) {
       return {
         code: "WASM_OOM_OR_FRAGMENTATION",
         confidence: "high",
         summary: "Hit the 4 GiB WebAssembly linear heap ceiling or fragmentation limit (oomLeft=" +
-          (oomPct ?? "?") + "%, maxSpan=" + (maxSpan ?? "?") + " MB).",
+          (wasmPct ?? oomPct ?? "?") + "%, maxSpan=" + (maxSpan ?? "?") + " MB).",
         tip: "Click ✦ Free Memory in Settings before major area transitions or lower Render Scale.",
         evidence: [
           "oomLeft=" + (oomPct ?? "?") + "%",
@@ -1802,8 +1819,11 @@
     }
 
     if (fatal || errors.some(function (e) {
-      return e.kind === "window:error" || e.kind === "promise:reject" ||
-        /RuntimeError:|memory access out of bounds|unreachable|NullReferenceException|Aborted\(/i.test(e.msg || "");
+      if (e.kind === "window:error" || e.kind === "promise:reject") return true;
+      const msg = e.msg || "";
+      if (/RuntimeError:|memory access out of bounds|unreachable|Aborted\(/i.test(msg)) return true;
+      if (/NullReferenceException/i.test(msg) && !(bn === "RAM" && !d.endedReason && oomPct != null && oomPct < 15)) return true;
+      return false;
     })) {
       const topErr = (fatal && fatal.msg) || (errors[errors.length - 1] && errors[errors.length - 1].msg) || "fatal engine error";
       return {
@@ -1815,18 +1835,19 @@
       };
     }
 
-    if (!d.endedReason && (oomPct == null || oomPct >= 15) &&
+    if (!d.endedReason && (bn === "RAM" || oomPct == null || oomPct >= 15) &&
         (estTotal >= 2000 || (devMem != null && devMem <= 8) || isCrOS || (d.frozenCount || 0) > 0)) {
+      const wasmNote = wasmPct != null ? (wasmPct + "%") : (last.freeMB != null ? (last.freeMB + " MB") : ((oomPct ?? "?") + "%"));
       return {
         code: "SYSTEM_RAM_TAB_KILL",
         confidence: (isCrOS || (devMem != null && devMem <= 4) || estTotal >= 2500) ? "high" : "medium",
         summary: "Browser/OS silently killed the tab (Aw, Snap! / OOM killer) with no JS/WASM/GPU error while total estimated process RAM reached ~" +
           estTotal + " MB" + (devMem ? " on a ~" + devMem + " GB device" : "") + (isCrOS ? " (ChromeOS)" : "") +
-          ", even though WASM heap still had " + (oomPct ?? "?") + "% left.",
-        tip: "Close other tabs/apps, lower Scale to 0.75x or 0.5x in Settings, and click ✦ Free Memory before major boss exits or area transitions.",
+          ", even though WASM heap still had " + wasmNote + " free.",
+        tip: "Close other tabs/apps, lower Scale to 0.75x or 0.5x in Settings, and save at a bench + reload the tab every ~60–90 min on 8 GB Chromebooks (browsers cannot shrink WASM memory once grown).",
         evidence: [
           "estTotal=" + estTotal + "MB (WASM=" + (last.heap ?? d.peakMB ?? "?") + " + MEMFS=" + (memfs.totalMB ?? "?") + " + Data=" + ((d.sceneArchive && d.sceneArchive.mb) ?? "?") + ")",
-          "wasmOomLeft=" + (oomPct ?? "?") + "%",
+          "wasmLeft=" + wasmNote,
           "devMem=" + (devMem ?? "?") + "GB",
           "os=" + (d.osLabel || parseOsLabel(d.ua)),
           "frozen=" + (d.frozenCount || 0),

@@ -60,7 +60,8 @@ Hard-refresh the tab (**`Ctrl + Shift + R`** on Windows/Linux, **`Cmd + Shift + 
 1. Open Settings (`Ctrl + Shift + S`) → set **Scale** to **`0.75×`** or **`0.5×`**.
 2. Close other browser tabs/apps — Chromebooks and laptops with integrated GPUs share system RAM between the OS, WASM heap, cached bundles, and GPU VRAM.
 3. Click **✦ Free Memory** in Settings before entering major new areas or after boss fights.
-4. Ensure browser **Hardware Acceleration** is enabled (`chrome://settings/system`).
+4. **Long sessions (1+ hours on 8 GB Chromebooks):** Browsers cannot shrink WebAssembly linear memory once grown across many biomes. Save at a bench and **refresh the tab every ~60–90 minutes** (or right before final bosses and endings) — reloading resets WASM memory cleanly (~1–1.5 GB freed) while keeping all progress saved.
+5. Ensure browser **Hardware Acceleration** is enabled (`chrome://settings/system`).
 
 ---
 

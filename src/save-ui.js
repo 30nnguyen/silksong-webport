@@ -497,15 +497,20 @@
       }
     } catch (_) {}
 
+    const webgpuOpt = el("option", { value: "webgpu", text: "Graphics: WebGPU" });
     const gfxSel = el("select", { id: "ss-gfx-backend-sel", "aria-label": "Graphics backend" }, [
       el("option", { value: "auto", text: "Graphics: Auto" }),
-      el("option", { value: "webgpu", text: "Graphics: WebGPU" }),
+      webgpuOpt,
       el("option", { value: "webgl2", text: "Graphics: WebGL 2" }),
     ]);
     try {
       const savedGfx = localStorage.getItem("ss_gfx_backend");
       const autoFb = localStorage.getItem("ss_webgpu_fallback") === "gpu_lost";
       gfxSel.value = (savedGfx === "webgpu" || savedGfx === "webgl2") ? savedGfx : (autoFb ? "webgl2" : "auto");
+      const gb = window.__ssGfxBackend;
+      if (gb && gb.effective === "webgl2" && gfxSel.value === "webgpu") {
+        webgpuOpt.textContent = "Graphics: WebGPU (using WebGL 2)";
+      }
     } catch (_) {}
 
     const btnFullscreen = el("button", {
@@ -1067,7 +1072,13 @@
         sessionStorage.removeItem("ss_webgl2_autoreload");
       } catch (_) {}
       const lbl = val === "webgl2" ? "WebGL 2.0" : (val === "webgpu" ? "WebGPU" : "Auto");
-      msg("Graphics backend saved (" + lbl + ") — reload page to apply.", "ok");
+      const noWebGpu = val === "webgpu" && (!(typeof navigator !== "undefined" && navigator.gpu) ||
+        (window.__ssGfxBackend && window.__ssGfxBackend.reason === "cros_gles_guard"));
+      if (noWebGpu) {
+        msg("WebGPU is unavailable on this GPU/driver — browser will use WebGL 2.", "warn");
+      } else {
+        msg("Graphics backend saved (" + lbl + ") — reload page to apply.", "ok");
+      }
     });
 
     btnFullscreen.addEventListener("click", toggleFullscreen);

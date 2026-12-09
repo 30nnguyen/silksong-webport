@@ -245,8 +245,12 @@ const RENDER_SCALE = 1.0;
       reason = "saved";
     } else if (saved === "webgpu") {
       mode = "webgpu";
-      reason = "saved";
-      try { localStorage.removeItem("ss_webgpu_fallback"); } catch (_) {}
+      if (effective !== "webgpu") {
+        reason = "webgpu_unavailable";
+      } else {
+        reason = "saved";
+        try { localStorage.removeItem("ss_webgpu_fallback"); } catch (_) {}
+      }
     } else if (autoFb === "gpu_lost") {
       mode = "auto";
       forceWebGL2 = true;
@@ -617,11 +621,46 @@ const RENDER_SCALE = 1.0;
     console.log("[gfx] non-S3TC WebGL 2 texture downsampler active (" + stats.reason + ")");
   }
 
+  const GRABPASS_YFLIP_RE = /(\bu_xlat\d+\.xy\s*=\s*u_xlat\d+\.xy\s*\*\s*)vec2\(\s*1\.0\s*,\s*-1\.0\s*\)(\s*\+\s*u_xlat\d+\.ww\s*;\s*\r?\n\s*vs_TEXCOORD\d+\.zw\s*=\s*u_xlat\d+\.zw\s*;\s*\r?\n\s*vs_TEXCOORD\d+\.xy\s*=\s*u_xlat\d+\.xy\s*\*\s*vec2\(\s*0\.5\s*,\s*0\.5\s*\)\s*;)/g;
+
+  function installWebgl2GrabPassFix(gl) {
+    if (!gl || gl.__ssGrabPassFixChecked || typeof gl.shaderSource !== "function") return;
+    gl.__ssGrabPassFixChecked = true;
+    let gpDisabled = false;
+    try {
+      gpDisabled = new URLSearchParams(window.location.search).get("nograbpassfix") === "1";
+    } catch (_) {}
+    if (gpDisabled) {
+      window.__ssWebgl2GrabPassFix = { active: false, reason: "query_disabled", patched: 0, inspected: 0 };
+      return;
+    }
+    const gpStats = (window.__ssWebgl2GrabPassFix = {
+      active: true,
+      patched: 0,
+      inspected: 0
+    });
+    const origShaderSource = gl.shaderSource.bind(gl);
+    gl.shaderSource = function (shader, source) {
+      if (typeof source === "string" &&
+          source.indexOf("gl_Position") !== -1 &&
+          source.indexOf("vec2(1.0, -1.0)") !== -1) {
+        gpStats.inspected++;
+        const fixed = source.replace(GRABPASS_YFLIP_RE, "$1vec2(1.0, 1.0)$2");
+        if (fixed !== source) {
+          gpStats.patched++;
+          return origShaderSource(shader, fixed);
+        }
+      }
+      return origShaderSource(shader, source);
+    };
+  }
+
   HTMLCanvasElement.prototype.getContext = function (type) {
     const ctx = origGetContext.apply(this, arguments);
     try {
       if (ctx && this.id === "unity-canvas" && String(type || "").toLowerCase() === "webgl2") {
         installNonS3tcDownsampler(ctx);
+        installWebgl2GrabPassFix(ctx);
       }
     } catch (_) {}
     return ctx;
