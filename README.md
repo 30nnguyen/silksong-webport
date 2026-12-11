@@ -4,6 +4,7 @@
 > 1. **Primary (Recommended — School/Chromebook Friendly):** **[https://green-sea-0d3c6490f.6.azurestaticapps.net/](https://green-sea-0d3c6490f.6.azurestaticapps.net/)**
 > 2. **Mirror 2 (Unlimited Bandwidth):** **[https://linen-folio.pages.dev/](https://linen-folio.pages.dev/)**
 > 3. **Mirror 3 (GitHub Pages):** **[https://30nnguyen.github.io/silksong-webport/](https://30nnguyen.github.io/silksong-webport/)**
+> 4. **Mirror 4 (CloudFront):** **[https://d1qh2ou2210k6v.cloudfront.net/](https://d1qh2ou2210k6v.cloudfront.net/)**
 >
 > **Standalone `.html` Launcher:** Download **[`silksong.html`](https://github.com/30nnguyen/silksong-webport/releases/latest/download/silksong.html)** and open it in Chrome or Edge. *(Use the direct links above for full Offline Play and shared browser saves.)*
 >
