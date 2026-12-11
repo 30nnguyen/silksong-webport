@@ -525,6 +525,100 @@
     }
     const btnDiag = el("button", { class: "ss-ghost", text: "Diagnostics" });
 
+    let pointerLockEnabled = false;
+    try { pointerLockEnabled = localStorage.getItem("ss_pointer_lock") === "1"; } catch (_) {}
+    let confirmReloadEnabled = true;
+    try { confirmReloadEnabled = localStorage.getItem("ss_confirm_reload") !== "0"; } catch (_) {}
+
+    const btnPointerLock = el("button", {
+      id: "ss-btn-pointer-lock",
+      class: "ss-ghost",
+      text: pointerLockEnabled ? "Lock Mouse: On" : "Lock Mouse: Off",
+      title: "Trap mouse inside the game so clicks never hit the browser Reload button (Esc or Ctrl+Shift+L to unlock)",
+    });
+    const btnConfirmReload = el("button", {
+      id: "ss-btn-confirm-reload",
+      class: "ss-ghost",
+      text: confirmReloadEnabled ? "Reload Guard: On" : "Reload Guard: Off",
+      title: "Prompt before reloading or closing the tab while playing so accidental clicks don't lose progress",
+    });
+
+    function isCanvasPointerLocked() {
+      const canvas = document.getElementById("unity-canvas");
+      return Boolean(canvas && document.pointerLockElement === canvas);
+    }
+    function syncPointerLockButton() {
+      btnPointerLock.textContent = isCanvasPointerLocked()
+        ? "Mouse Locked"
+        : (pointerLockEnabled ? "Lock Mouse: On" : "Lock Mouse: Off");
+    }
+    function syncConfirmReloadButton() {
+      btnConfirmReload.textContent = confirmReloadEnabled ? "Reload Guard: On" : "Reload Guard: Off";
+    }
+    function requestCanvasPointerLock() {
+      if (!pointerLockEnabled || isCanvasPointerLocked()) return;
+      if (panel && panel.classList.contains("ss-show")) return;
+      const veil = document.getElementById("ss-pause-veil");
+      if (veil && veil.classList.contains("ss-visible")) return;
+      const canvas = document.getElementById("unity-canvas");
+      if (!canvas || typeof canvas.requestPointerLock !== "function") return;
+      try {
+        const res = canvas.requestPointerLock();
+        if (res && typeof res.catch === "function") res.catch(function () {});
+      } catch (_) {}
+    }
+    function releaseCanvasPointerLock() {
+      if (!document.pointerLockElement || typeof document.exitPointerLock !== "function") return;
+      try {
+        const res = document.exitPointerLock();
+        if (res && typeof res.catch === "function") res.catch(function () {});
+      } catch (_) {}
+    }
+    function togglePointerLock(fromShortcut) {
+      pointerLockEnabled = !pointerLockEnabled;
+      try { localStorage.setItem("ss_pointer_lock", pointerLockEnabled ? "1" : "0"); } catch (_) {}
+      if (!pointerLockEnabled) {
+        releaseCanvasPointerLock();
+      } else if (fromShortcut && (!panel || !panel.classList.contains("ss-show"))) {
+        requestCanvasPointerLock();
+      }
+      syncPointerLockButton();
+      msg(pointerLockEnabled
+        ? "Mouse Lock ON — click the game to trap cursor (Esc or Ctrl+Shift+L to unlock)."
+        : "Mouse Lock OFF.", pointerLockEnabled ? "ok" : "");
+    }
+    window.ssTogglePointerLock = function () { togglePointerLock(true); };
+    btnPointerLock.addEventListener("click", function () { togglePointerLock(false); });
+    btnConfirmReload.addEventListener("click", function () {
+      confirmReloadEnabled = !confirmReloadEnabled;
+      try { localStorage.setItem("ss_confirm_reload", confirmReloadEnabled ? "1" : "0"); } catch (_) {}
+      syncConfirmReloadButton();
+      msg(confirmReloadEnabled
+        ? "Reload Guard ON — asks before accidental page reload."
+        : "Reload Guard OFF.", confirmReloadEnabled ? "ok" : "warn");
+    });
+    if (typeof document !== "undefined") {
+      document.addEventListener("pointerlockchange", syncPointerLockButton);
+      document.addEventListener("mousedown", function (ev) {
+        if (!pointerLockEnabled) return;
+        const t = ev && ev.target;
+        if (t && t.id === "unity-canvas" && !panel.classList.contains("ss-show")) {
+          requestCanvasPointerLock();
+        }
+      }, true);
+    }
+    if (typeof window !== "undefined" && !window.__ssBeforeUnloadGuardBound) {
+      window.__ssBeforeUnloadGuardBound = true;
+      window.addEventListener("beforeunload", function (event) {
+        let enabled = true;
+        try { enabled = localStorage.getItem("ss_confirm_reload") !== "0"; } catch (_) {}
+        if (!enabled || window.__ssAllowUnload || !window.unityInstance) return;
+        event.preventDefault();
+        event.returnValue = "";
+        return "";
+      });
+    }
+
     const lnkStar = el("a", {
       id: "ss-link-github-star",
       class: "ss-star-link",
@@ -629,6 +723,7 @@
       el("div", { class: "ss-row" }, [scaleSel, hudSel]),
       el("div", { class: "ss-row" }, [gfxSel]),
       el("div", { class: "ss-row" }, [btnFullscreen, btnDiag]),
+      el("div", { class: "ss-row" }, [btnPointerLock, btnConfirmReload]),
       footerRow,
     ].concat(repairKids, [msgEl]));
 
@@ -687,6 +782,7 @@
     }
 
     function show(focusControl) {
+      releaseCanvasPointerLock();
       panel.inert = false;
       panel.setAttribute("aria-hidden", "false");
       panel.classList.add("ss-show");
@@ -756,6 +852,9 @@
       if (event.ctrlKey && event.shiftKey && (event.key === "S" || event.key === "s")) {
         event.preventDefault();
         window.ssToggleSavePanel();
+      } else if (event.ctrlKey && event.shiftKey && (event.key === "L" || event.key === "l")) {
+        event.preventDefault();
+        togglePointerLock(true);
       }
     });
 

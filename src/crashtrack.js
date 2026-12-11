@@ -658,6 +658,7 @@
                   if (lt) lt.textContent = "GPU lost on WebGPU — switching to WebGL 2.0…";
                 } catch (_) {}
                 setTimeout(function () {
+                  try { window.__ssAllowUnload = true; } catch (_) {}
                   try { window.location.reload(); } catch (_) {}
                 }, 600);
                 return;
@@ -2165,6 +2166,7 @@
         sessionStorage.removeItem("ss_webgl2_autoreload");
         localStorage.removeItem(KEY);
       } catch (_) {}
+      try { window.__ssAllowUnload = true; } catch (_) {}
       try { window.location.reload(); } catch (_) {}
     };
 

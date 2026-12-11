@@ -108,6 +108,7 @@
               }
             }
           } catch (_) {}
+          try { window.__ssAllowUnload = true; } catch (_) {}
           window.location.reload();
           return new Promise(() => {});
         })();

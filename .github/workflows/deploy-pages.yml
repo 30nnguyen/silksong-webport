@@ -36,7 +36,7 @@ jobs:
 
       - name: Build obfuscated & domain-locked production bundle
         working-directory: _src
-        run: node scripts/build-ghpages.mjs --out ../_site --domains 30nnguyen.github.io
+        run: node scripts/build-ghpages.mjs --out ../_site --asset-base https://ss-assets.30nnguyen.workers.dev/StreamingAssets/ --engine-asset-base https://ss-assets.30nnguyen.workers.dev/Build/ --fallback-asset-base https://objectstorage.uk-london-1.oraclecloud.com/n/lrrntbkpcfy3/b/silksong-assets/o/StreamingAssets/ --domains 30nnguyen.github.io
 
       - name: Scrub source checkout before artifact upload
         run: rm -rf _src

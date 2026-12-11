@@ -596,7 +596,17 @@ function createUnityInstance(t, n, l) {
                                 lastErr = new Error("HTML block page received for " + cand.url);
                                 continue;
                             }
-                            if (isEngineBuild && (!readResp || !readResp.parsedBody || readResp.parsedBody.byteLength < 1024 || readResp.parsedBody[0] !== 0x1f || readResp.parsedBody[1] !== 0x8b)) {
+                            if (isEngineBuild && (!readResp || !readResp.parsedBody || (function(u8, url) {
+                                if (!u8 || u8.byteLength < 1024) return true;
+                                if (hostMgr && typeof hostMgr.isHtmlBytes === "function" && hostMgr.isHtmlBytes(u8)) return true;
+                                if (u8[0] === 0x1f && u8[1] === 0x8b) return false;
+                                var low = String(url || "").toLowerCase();
+                                if (low.indexOf(".wasm.") !== -1 && u8[0] === 0x00 && u8[1] === 0x61 && u8[2] === 0x73 && u8[3] === 0x6d) return false;
+                                if (low.indexOf(".data.") !== -1 &&
+                                    u8[0] === 0x55 && u8[1] === 0x6e && u8[2] === 0x69 && u8[3] === 0x74 &&
+                                    u8[4] === 0x79 && u8[5] === 0x57 && u8[6] === 0x65 && u8[7] === 0x62) return false;
+                                return true;
+                            })(readResp.parsedBody, cand.url))) {
                                 if (cand.tier === "primary" || cand.tier === "oci") {
                                     if (typeof hostMgr.markTierFailed === "function") hostMgr.markTierFailed(cand.tier, "unity_invalid_engine_gzip");
                                     else if (cand.tier === "primary") hostMgr.markPrimaryFailed("unity_invalid_engine_gzip");
@@ -4161,13 +4171,19 @@ function prepareSceneArchiveForFileLoading(mod, download) {
                     : ((!candResp || !candResp.ok) ? ('http_' + (candResp ? candResp.status : 0)) : null);
                   if (blocked1004) {
                     try { if (candResp && candResp.body && !candResp.body.locked) await candResp.body.cancel(); } catch (_) {}
-                    if (pickedCand.tier === 'primary' && hostMgr1004) hostMgr1004.markPrimaryFailed('bc1004_' + blocked1004);
+                    if (hostMgr1004 && (pickedCand.tier === 'primary' || pickedCand.tier === 'oci')) {
+                      if (typeof hostMgr1004.markTierFailed === 'function') hostMgr1004.markTierFailed(pickedCand.tier, 'bc1004_' + blocked1004);
+                      else if (pickedCand.tier === 'primary') hostMgr1004.markPrimaryFailed('bc1004_' + blocked1004);
+                    }
                     continue;
                   }
                   res = candResp;
                   break;
                 } catch (fe) {
-                  if (pickedCand.tier === 'primary' && hostMgr1004) hostMgr1004.markPrimaryFailed('bc1004_fetch_err');
+                  if (hostMgr1004 && (pickedCand.tier === 'primary' || pickedCand.tier === 'oci')) {
+                    if (typeof hostMgr1004.markTierFailed === 'function') hostMgr1004.markTierFailed(pickedCand.tier, 'bc1004_fetch_err');
+                    else if (pickedCand.tier === 'primary') hostMgr1004.markPrimaryFailed('bc1004_fetch_err');
+                  }
                   lastErr = fe;
                 }
               }
@@ -4179,7 +4195,10 @@ function prepareSceneArchiveForFileLoading(mod, download) {
                   bytes[0] !== 85 || bytes[1] !== 110 || bytes[2] !== 105 || bytes[3] !== 116 ||
                   bytes[4] !== 121 || bytes[5] !== 70 || bytes[6] !== 83 || bytes[7] !== 0 ||
                   (hdrBytes > 0 && bytes.byteLength !== hdrBytes)) {
-                if (pickedCand && pickedCand.tier === 'primary' && hostMgr1004) hostMgr1004.markPrimaryFailed('bc1004_invalid_header');
+                if (pickedCand && hostMgr1004 && (pickedCand.tier === 'primary' || pickedCand.tier === 'oci')) {
+                  if (typeof hostMgr1004.markTierFailed === 'function') hostMgr1004.markTierFailed(pickedCand.tier, 'bc1004_invalid_header');
+                  else if (pickedCand.tier === 'primary') hostMgr1004.markPrimaryFailed('bc1004_invalid_header');
+                }
                 throw new Error('Invalid UnityFS bundle ' + job.filename + ' (' + bytes.byteLength + '/' + hdrBytes + ' B)');
               }
               if (pickedCand && hostMgr1004) hostMgr1004.markTierSuccess(pickedCand.tier, pickedCand.url);
@@ -5062,7 +5081,8 @@ function prepareSceneArchiveForFileLoading(mod, download) {
     '48352': { fi: 96750, params: ['i32', 'i32'], results: [] },
     '48353': { fi: 96749, params: ['i32', 'i32'], results: [] },
     '48354': { params: ['i32', 'i32'], results: [] },
-    '48358': { params: ['i32', 'i32'], results: [] }
+    '48358': { params: ['i32', 'i32'], results: [] },
+    '52810': { params: ['i32', 'i32'], results: [] }
   };
 
   var SLOT_QUIT_TO_MENU_MOVENEXT = 61519;
@@ -5346,13 +5366,19 @@ function prepareSceneArchiveForFileLoading(mod, download) {
     var kl = readU32(buf, p);
     if (!isValidHeapPtr(buf, kl, 16)) return false;
     var nm = readAsciiCString886(buf, readU32(buf, kl + 8), 48);
-    if (nm && nm.indexOf('Operation') !== -1) return true;
-    // Check parent class name (Il2CppClass.parent is at +28 in wasm32)
-    if (isValidHeapPtr(buf, kl, 32)) {
-      var par = readU32(buf, kl + 28);
-      if (isValidHeapPtr(buf, par, 16)) {
-        var pnm = readAsciiCString886(buf, readU32(buf, par + 8), 48);
-        if (pnm && pnm.indexOf('Operation') !== -1) return true;
+    if (nm === 'SceneOp' || (nm && nm.indexOf('Operation') !== -1)) return true;
+    var ns = readAsciiCString886(buf, readU32(buf, kl + 12), 64);
+    if (nm && /Op$/.test(nm) && ns && ns.indexOf('UnityEngine.ResourceManagement') === 0) return true;
+    // Check parent class name defensively across Il2CppClass layouts (+28 / +32 / +44)
+    var pOffs = [28, 32, 44];
+    for (var pi = 0; pi < pOffs.length; pi++) {
+      var poff = pOffs[pi];
+      if (isValidHeapPtr(buf, kl, poff + 4)) {
+        var par = readU32(buf, kl + poff);
+        if (isValidHeapPtr(buf, par, 16)) {
+          var pnm = readAsciiCString886(buf, readU32(buf, par + 8), 48);
+          if (pnm && (pnm === 'SceneOp' || pnm.indexOf('Operation') !== -1)) return true;
+        }
       }
     }
     return false;
@@ -6077,7 +6103,7 @@ function prepareSceneArchiveForFileLoading(mod, download) {
             setSim(phys1005.savedMode | 0, 0);
             phys1005.paused = false;
             stage1005.physics2dRestores++;
-            if (reason === 'failsafe_1500ms') stage1005.physics2dFailsafeRestores++;
+            if (reason && reason.indexOf('failsafe_') === 0) stage1005.physics2dFailsafeRestores++;
             if (stage1005.physics2dRestoreReasons.length < 64) {
               stage1005.physics2dRestoreReasons.push(reason);
             }
@@ -6107,13 +6133,17 @@ function prepareSceneArchiveForFileLoading(mod, download) {
           clearPhys1005Timer();
           phys1005.timer = setTimeout(function () {
             phys1005.timer = null;
-            restorePhysics2d1005('failsafe_1500ms');
-          }, 1500);
+            restorePhysics2d1005('failsafe_6000ms');
+          }, 6000);
         } catch (e) {
           recordStage1005Err('pausePhysics2d(' + reason + ')', e);
         }
       }
+      var isolatedHandles1007 = Object.create(null);
+      var outgoingIsolatedSet1019 = Object.create(null);
+      var lastEntryGate1019 = '';
       function checkSceneUnloadedPhysics2d1005(sceneHandle) {
+        if (sceneHandle) delete isolatedHandles1007[sceneHandle >>> 0];
         if (!phys1005.paused || !phys1005.activationComplete) return;
         try {
           var unloadedName = '';
@@ -6425,6 +6455,10 @@ function prepareSceneArchiveForFileLoading(mod, download) {
           }
           var totalMut = 0;
           for (var ti = 0; ti < targets.length; ti++) {
+            if (reason === 'WillActivate' && targets[ti].h) {
+              isolatedHandles1007[targets[ti].h >>> 0] = targets[ti].sn || true;
+              outgoingIsolatedSet1019[targets[ti].h >>> 0] = targets[ti].sn || true;
+            }
             try {
               totalMut += isolateSceneHandle1007(targets[ti].h, targets[ti].sn, reason);
             } catch (se) {
@@ -6454,6 +6488,11 @@ function prepareSceneArchiveForFileLoading(mod, download) {
                 phys1005.trackedOutgoingScenes[outName1005] = true;
                 phys1005.trackedCount++;
               }
+              clearPhys1005Timer();
+              phys1005.timer = setTimeout(function () {
+                phys1005.timer = null;
+                restorePhysics2d1005('failsafe_3500ms');
+              }, 3500);
             } catch (_) {}
           }
           if (isValidHeapPtr(b, g, GM_OFFSET_NEXT_SCENE_LOAD + 4)) {
@@ -6558,7 +6597,19 @@ function prepareSceneArchiveForFileLoading(mod, download) {
           if (!stage1016.lastClearWasmBytes && wasmNow1016) {
             stage1016.lastClearWasmBytes = wasmNow1016;
           }
+          var stage1019 = (root.__ssStage1019 = root.__ssStage1019 || {
+            installed: false,
+            sameSceneClears: 0,
+            staleTpPruned: 0,
+            smRebound: 0,
+            tilemapRebound: 0,
+            heroMeshRecovered: 0,
+            sceneryRecovered: 0,
+            lastEntryGate: '',
+            errors: []
+          });
           var _curSc1016 = '';
+          var _targetSc1016 = '';
           try {
             if (b && state.gmPtr && isValidHeapPtr(b, (state.gmPtr + 28) >>> 0, 4)) {
               var _snPtr1016 = readU32(b, (state.gmPtr + 24) >>> 0);
@@ -6567,10 +6618,50 @@ function prepareSceneArchiveForFileLoading(mod, download) {
             if (!_curSc1016 && root.__ssEngineBridge && typeof root.__ssEngineBridge.getState === 'function') {
               _curSc1016 = root.__ssEngineBridge.getState().sceneName || '';
             }
+            var _slInfoChk = (sPtr && isValidHeapPtr(b, sPtr + 12, 4)) ? readU32(b, sPtr + 8) : 0;
+            if (_slInfoChk && isValidHeapPtr(b, _slInfoChk + 36, 4)) {
+              var _dvChk = new DataView(b);
+              var _tSnP = readU32(b, _slInfoChk + 12);
+              if (_tSnP) _targetSc1016 = normSceneName1005(readManagedString919(b, _dvChk, _tSnP));
+              var _tGateP = readU32(b, _slInfoChk + 32);
+              if (_tGateP) {
+                var _gTxt = readManagedString919(b, _dvChk, _tGateP);
+                if (_gTxt) {
+                  lastEntryGate1019 = _gTxt;
+                  stage1019.lastEntryGate = _gTxt;
+                }
+              }
+            }
           } catch (_) {}
+          var _dupSceneLoaded1016 = false;
+          try {
+            if (live && isLiveWasmRuntime(mod, table)) {
+              var _gcFn = table.get(118913), _gaFn = table.get(118917), _gnFn = table.get(118878);
+              if (typeof _gcFn === 'function' && typeof _gaFn === 'function' && typeof _gnFn === 'function') {
+                var _scN = _gcFn(0) | 0, _seenSc = Object.create(null);
+                for (var _si = 0; _si < _scN && _si < 16; _si++) {
+                  var _sh = _gaFn(_si, 0) >>> 0;
+                  if (!_sh) continue;
+                  var _snp = _gnFn(_sh | 0, 0) >>> 0;
+                  var _snm = _snp ? normSceneName1005(readManagedString919(b, new DataView(b), _snp)) : '';
+                  if (_snm && _snm !== 'DontDestroyOnLoad') {
+                    if (_seenSc[_snm]) { _dupSceneLoaded1016 = true; break; }
+                    _seenSc[_snm] = true;
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+          var _prevSc1016 = stage1016.lastSceneName || '';
+          var _isSameScene1016 = Boolean(
+            _dupSceneLoaded1016 ||
+            (_curSc1016 && _prevSc1016 && _curSc1016 === _prevSc1016) ||
+            (_targetSc1016 && _curSc1016 && _targetSc1016 === _curSc1016) ||
+            (_targetSc1016 && _prevSc1016 && _targetSc1016 === _prevSc1016)
+          );
           var _heavyEndRe1016 = /^(?:Cinematic_Ending_|End_Credits|End_Game_Completion|Cradle_03|Abyss_Cocoon)/i;
-          var _isHeavyEndScene1016 = _heavyEndRe1016.test(_curSc1016 || '') || _heavyEndRe1016.test(stage1016.lastSceneName || '');
-          if (_curSc1016) stage1016.lastSceneName = _curSc1016;
+          var _isHeavyEndScene1016 = _heavyEndRe1016.test(_curSc1016 || '') || _heavyEndRe1016.test(_prevSc1016);
+          if (_targetSc1016 || _curSc1016) stage1016.lastSceneName = _targetSc1016 || _curSc1016;
           var _m1016 = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 0;
           var _cros1016 = typeof navigator !== 'undefined' && /CrOS/i.test(navigator.userAgent || '');
           var _nonS3tc1016 = Boolean(root.__ssNonS3tcDownsample && root.__ssNonS3tcDownsample.active);
@@ -6603,10 +6694,12 @@ function prepareSceneArchiveForFileLoading(mod, download) {
             !config.enableGuardC_ClearMemory ||
             state.gmPtr === 0 ||
             _isHeavyEndScene1016 ||
+            _isSameScene1016 ||
             _oomLow1016 ||
             stage1016.roomsSinceClear >= _clearEveryN ||
             (wasmNow1016 - stage1016.lastClearWasmBytes) >= _growTrig1016 ||
             (wasmNow1016 >= _highWasm1016 && (_lowRam1016 || stage1016.roomsSinceClear >= 2));
+          if (_isSameScene1016 && stage1019) stage1019.sameSceneClears++;
           if (!needFullClear1016) {
             stage1016.roomsSinceClear++;
             stage1016.fastSkips++;
@@ -6852,6 +6945,37 @@ function prepareSceneArchiveForFileLoading(mod, download) {
         };
       });
 
+      var gmSceneWidthOff1019 = -2, gmSceneHeightOff1019 = -2, tmWidthOff1019 = -2, tmHeightOff1019 = -2;
+      function findFieldOffsetOnKlass1019(b, kl, fieldName) {
+        if (!b || !kl || !isValidHeapPtr(b, kl, 128)) return -1;
+        var cur = kl >>> 0;
+        var strides = [20, 24, 16, 28, 32];
+        for (var hop = 0; hop < 4 && cur && isValidHeapPtr(b, cur, 128); hop++) {
+          var arr = readU32(b, (cur + 64) >>> 0);
+          if (arr && isValidHeapPtr(b, arr, 64) && readU32(b, (arr + 8) >>> 0) === cur &&
+              readCStr1007(b, readU32(b, arr)) !== '') {
+            var stride = 0;
+            for (var si = 0; si < strides.length; si++) {
+              var st = strides[si];
+              if (isValidHeapPtr(b, (arr + st) >>> 0, 16) && readU32(b, (arr + st + 8) >>> 0) === cur) {
+                stride = st;
+                break;
+              }
+            }
+            if (!stride) stride = 20;
+            for (var i = 0; i < 600; i++) {
+              var fp = (arr + i * stride) >>> 0;
+              if (!isValidHeapPtr(b, fp, 16) || readU32(b, (fp + 8) >>> 0) !== cur) break;
+              if (readCStr1007(b, readU32(b, fp)) === fieldName) {
+                return readU32(b, (fp + 12) >>> 0) | 0;
+              }
+            }
+          }
+          cur = readU32(b, (cur + 44) >>> 0);
+        }
+        return -1;
+      }
+
       function syncIncomingSceneRefs1012(gmPtr) {
         var g = gmPtr >>> 0;
         if (!g || !isLiveWasmRuntime(mod, table)) return;
@@ -6877,7 +7001,7 @@ function prepareSceneArchiveForFileLoading(mod, download) {
         try {
           new Uint8Array(b)[(g + 200) >>> 0] = 0; // forceCurrentSceneMemory = false
           var activeSc = getActiveSc(0) >>> 0;
-          var foundSm = 0;
+          var foundSm = 0, foundTm = 0;
           if (activeSc) {
             var arrPtr = 0;
             var sp = mod.asm.dl();
@@ -6900,9 +7024,9 @@ function prepareSceneArchiveForFileLoading(mod, download) {
                   var rgo = readU32(b, arrPtr + 16 + ri * 4);
                   if (rgo) roots.push(rgo);
                 }
-                function findCustomSmInGo(go) {
+                function scanCompsInGo1019(go) {
                   var bCur = getMemoryBuffer(mod);
-                  if (!isValidHeapPtr(bCur, go, 12) || readU32(bCur, go + 8) === 0) return 0;
+                  if (!isValidHeapPtr(bCur, go, 12) || readU32(bCur, go + 8) === 0) return;
                   var cnt = getCompCnt(go | 0, 0) | 0;
                   if (cnt > 64) cnt = 64;
                   for (var ci = 0; ci < cnt; ci++) {
@@ -6913,13 +7037,14 @@ function prepareSceneArchiveForFileLoading(mod, download) {
                     var kl = readU32(bCur, comp);
                     if (kl && isValidHeapPtr(bCur, kl, 12)) {
                       var nm = readCStr1007(bCur, readU32(bCur, kl + 8));
-                      if (nm === 'CustomSceneManager') return comp;
+                      if (!foundSm && nm === 'CustomSceneManager') foundSm = comp;
+                      else if (!foundTm && nm === 'tk2dTileMap') foundTm = comp;
+                      if (foundSm && foundTm) return;
                     }
                   }
-                  return 0;
                 }
-                for (var r1 = 0; r1 < roots.length && !foundSm; r1++) {
-                  foundSm = findCustomSmInGo(roots[r1]);
+                for (var r1 = 0; r1 < roots.length && (!foundSm || !foundTm); r1++) {
+                  scanCompsInGo1019(roots[r1]);
                 }
                 if (!foundSm) {
                   var queue = roots.slice(), qi = 0, visited = 0;
@@ -6927,7 +7052,7 @@ function prepareSceneArchiveForFileLoading(mod, download) {
                     var curGo = queue[qi++] >>> 0;
                     visited++;
                     if (visited > roots.length) {
-                      foundSm = findCustomSmInGo(curGo);
+                      scanCompsInGo1019(curGo);
                       if (foundSm) break;
                     }
                     var tf = getGoTf(curGo | 0, 0) >>> 0;
@@ -6946,8 +7071,29 @@ function prepareSceneArchiveForFileLoading(mod, download) {
             }
           }
           b = getMemoryBuffer(mod);
-          if (isValidHeapPtr(b, g, 360)) {
+          if (isValidHeapPtr(b, g, 368)) {
             writeU32(b, (g + 352) >>> 0, foundSm >>> 0);
+            if (foundTm && isValidHeapPtr(b, foundTm, 16)) {
+              writeU32(b, (g + 360) >>> 0, foundTm >>> 0);
+              var gmKl = readU32(b, g), tmKl = readU32(b, foundTm);
+              if (gmSceneWidthOff1019 === -2) gmSceneWidthOff1019 = findFieldOffsetOnKlass1019(b, gmKl, 'sceneWidth');
+              if (gmSceneHeightOff1019 === -2) gmSceneHeightOff1019 = findFieldOffsetOnKlass1019(b, gmKl, 'sceneHeight');
+              if (tmWidthOff1019 === -2) tmWidthOff1019 = findFieldOffsetOnKlass1019(b, tmKl, 'width');
+              if (tmHeightOff1019 === -2) tmHeightOff1019 = findFieldOffsetOnKlass1019(b, tmKl, 'height');
+              if (tmWidthOff1019 > 0 && tmHeightOff1019 > 0 &&
+                  gmSceneWidthOff1019 > 0 && gmSceneHeightOff1019 > 0 &&
+                  isValidHeapPtr(b, foundTm, Math.max(tmWidthOff1019, tmHeightOff1019) + 4) &&
+                  isValidHeapPtr(b, g, Math.max(gmSceneWidthOff1019, gmSceneHeightOff1019) + 4)) {
+                var tw = readU32(b, (foundTm + tmWidthOff1019) >>> 0) | 0;
+                var th = readU32(b, (foundTm + tmHeightOff1019) >>> 0) | 0;
+                if (tw > 0 && th > 0 && tw < 100000 && th < 100000) {
+                  var dv = new DataView(b);
+                  dv.setFloat32((g + gmSceneWidthOff1019) >>> 0, tw, true);
+                  dv.setFloat32((g + gmSceneHeightOff1019) >>> 0, th, true);
+                }
+              }
+              state.sceneRefSyncFoundTm = (state.sceneRefSyncFoundTm || 0) + 1;
+            }
           }
           updateScName(g | 0, 0);
           if (foundSm && typeof incVer === 'function') incVer(0);
@@ -8113,7 +8259,13 @@ function prepareSceneArchiveForFileLoading(mod, download) {
             var okFin1005 = tryOptHook(52974, function (orig) {
               return function (a0, a1) {
                 restorePhysics2d1005('FinishAction');
-                var resFin = orig(a0, a1);
+                var resFin;
+                try {
+                  resFin = orig(a0, a1);
+                } finally {
+                  outgoingIsolatedSet1019 = Object.create(null);
+                  isolatedHandles1007 = Object.create(null);
+                }
                 try { if (mod && typeof mod.__ssEndRoomTrace === 'function') mod.__ssEndRoomTrace(); } catch (_) {}
                 realignCinematics1015('FinishAction');
                 try { scheduleIdleNeighborWarm1016(); } catch (_) {}
@@ -8168,7 +8320,21 @@ function prepareSceneArchiveForFileLoading(mod, download) {
                   if (fsRec) {
                     fsRec.yields++;
                     if (root.__ssStage1016) root.__ssStage1016.fastSkipYields++;
-                    if ((phys1005.paused || fsRec.yields < 2) && fsRec.yields < 20) {
+                    var hasLoadedIsolated1019 = false;
+                    try {
+                      var getIsLoaded1019 = table.get(118879);
+                      var isoKeys1019 = Object.keys(isolatedHandles1007);
+                      if (typeof getIsLoaded1019 === 'function') {
+                        for (var ik19 = 0; ik19 < isoKeys1019.length; ik19++) {
+                          var ih19 = parseInt(isoKeys1019[ik19], 10) >>> 0;
+                          if (ih19 && (getIsLoaded1019(ih19 | 0, 0) | 0) !== 0) {
+                            hasLoadedIsolated1019 = true;
+                            break;
+                          }
+                        }
+                      }
+                    } catch (_) {}
+                    if ((phys1005.paused || hasLoadedIsolated1019 || fsRec.yields < 2) && fsRec.yields < 60) {
                       writeU32(b, c + 12, 0); // <>2__current = null (yield return null)
                       writeU32(b, c + 8, 1);
                       return 1;
@@ -8269,6 +8435,351 @@ function prepareSceneArchiveForFileLoading(mod, download) {
               };
             })) stage1013.hookedSlots.push(56534);
             stage1013.installed = stage1013.hookedSlots.length === 8;
+
+            /* Stage 1019: Same-scene Transition Resilience & Memory_Red Visibility Watchdog */
+            var stage1019 = (root.__ssStage1019 = root.__ssStage1019 || {
+              installed: false,
+              sameSceneClears: 0,
+              staleTpPruned: 0,
+              smRebound: 0,
+              tilemapRebound: 0,
+              heroMeshRecovered: 0,
+              sceneryRecovered: 0,
+              lastEntryGate: '',
+              errors: []
+            });
+            var tpKlass1019 = 0, tpListStaticOff1019 = -1, hcAcceptingInputOff1019 = -2, hcControlRelinqOff1019 = -2, objGetNameSlot1019 = 0;
+            function rec1019Err(tag, err) {
+              if (stage1019.errors.length < 32) {
+                stage1019.errors.push(tag + ': ' + (err && err.message ? err.message : String(err)));
+              }
+            }
+            function findMethodSlotOnKlass1019(b, kl, targetName, maxMethods) {
+              if (!b || !kl || !isValidHeapPtr(b, kl, 128)) return 0;
+              var lim = maxMethods || 500;
+              for (var off = 48; off <= 128; off += 4) {
+                var arr = readU32(b, (kl + off) >>> 0);
+                if (!arr || !isValidHeapPtr(b, arr, 16)) continue;
+                var m0 = readU32(b, arr);
+                if (!m0 || !isValidHeapPtr(b, m0, 40)) continue;
+                for (var ko = 12; ko <= 16; ko += 4) {
+                  if (readU32(b, (m0 + ko) >>> 0) === kl) {
+                    var no = ko - 4;
+                    for (var i = 0; i < lim; i++) {
+                      var mi = readU32(b, (arr + i * 4) >>> 0);
+                      if (!mi || !isValidHeapPtr(b, mi, 36) || readU32(b, (mi + ko) >>> 0) !== kl) break;
+                      if (readCStr1007(b, readU32(b, (mi + no) >>> 0)) === targetName) {
+                        return readU32(b, mi);
+                      }
+                    }
+                  }
+                }
+              }
+              return 0;
+            }
+            function getGoName1019(goPtr) {
+              var b = getMemoryBuffer(mod);
+              if (!b || !goPtr || !isValidHeapPtr(b, goPtr, 12)) return '';
+              if (!objGetNameSlot1019) {
+                var cur = readU32(b, goPtr), s = 0;
+                for (var hop = 0; hop < 4 && cur && isValidHeapPtr(b, cur, 48) && !s; hop++) {
+                  s = findMethodSlotOnKlass1019(b, cur, 'get_name', 180);
+                  if (!s) cur = readU32(b, (cur + 44) >>> 0);
+                }
+                if (!s && typeof table.get(118375) === 'function') s = 118375;
+                if (s > 0) {
+                  objGetNameSlot1019 = s;
+                  stage1019.objGetNameSlot = s;
+                }
+              }
+              if (!objGetNameSlot1019) return '';
+              var fn = table.get(objGetNameSlot1019);
+              if (typeof fn !== 'function') return '';
+              var np = fn(goPtr | 0, 0) >>> 0;
+              b = getMemoryBuffer(mod);
+              return (b && np) ? (readManagedString919(b, new DataView(b), np) || '') : '';
+            }
+            function ensureTpStaticList1019(b) {
+              if (!tpKlass1019) {
+                var getAct = table.get(118915), getRoots = table.get(118892);
+                var getCompCnt = table.get(118161), getCompAt = table.get(118163);
+                if (typeof getAct !== 'function' || typeof getRoots !== 'function' ||
+                    typeof getCompCnt !== 'function' || typeof getCompAt !== 'function') return 0;
+                var actH = getAct(0) >>> 0;
+                if (!actH) return 0;
+                var sp = mod.asm.dl(), arrPtr = 0;
+                try {
+                  var sPtr = mod.asm.fl(16) >>> 0;
+                  var b0 = getMemoryBuffer(mod);
+                  if (isValidHeapPtr(b0, sPtr, 4)) {
+                    writeU32(b0, sPtr, actH);
+                    arrPtr = getRoots(sPtr | 0, 0) >>> 0;
+                  }
+                } finally { mod.asm.el(sp); }
+                b = getMemoryBuffer(mod);
+                if (!arrPtr || !isValidHeapPtr(b, arrPtr, 16)) return 0;
+                var rLen = Math.min(readU32(b, arrPtr + 12) | 0, 512);
+                for (var ri = 0; ri < rLen && !tpKlass1019; ri++) {
+                  var rgo = readU32(b, arrPtr + 16 + ri * 4);
+                  if (!rgo || !isValidHeapPtr(b, rgo, 12) || readU32(b, rgo + 8) === 0) continue;
+                  var cc = Math.min(getCompCnt(rgo | 0, 0) | 0, 24);
+                  for (var ci = 0; ci < cc; ci++) {
+                    var cp = getCompAt(rgo | 0, ci | 0, 0) >>> 0;
+                    if (!cp) continue;
+                    b = getMemoryBuffer(mod);
+                    if (!isValidHeapPtr(b, cp, 12)) continue;
+                    var kl = readU32(b, cp);
+                    if (kl && isValidHeapPtr(b, kl, 16) && readCStr1007(b, readU32(b, kl + 8)) === 'TransitionPoint') {
+                      tpKlass1019 = kl;
+                      break;
+                    }
+                  }
+                }
+              }
+              b = getMemoryBuffer(mod);
+              if (!tpKlass1019 || !isValidHeapPtr(b, tpKlass1019, 96)) return 0;
+              var sf = readU32(b, tpKlass1019 + 92);
+              if (!sf || !isValidHeapPtr(b, sf, 48)) return 0;
+              if (tpListStaticOff1019 >= 0) {
+                var cachedLp = readU32(b, sf + tpListStaticOff1019);
+                return isValidHeapPtr(b, cachedLp, 20) ? cachedLp : 0;
+              }
+              for (var so = 0; so <= 48; so += 4) {
+                var lp = readU32(b, sf + so);
+                if (!lp || !isValidHeapPtr(b, lp, 20)) continue;
+                var arr = readU32(b, lp + 8);
+                var cnt = readU32(b, lp + 12) | 0;
+                if (cnt >= 0 && cnt <= 256 && arr && isValidHeapPtr(b, arr, 16 + cnt * 4)) {
+                  if (cnt === 0) continue;
+                  var el0 = readU32(b, arr + 16);
+                  if (el0 && isValidHeapPtr(b, el0, 12) && readU32(b, el0) === tpKlass1019) {
+                    tpListStaticOff1019 = so;
+                    return lp;
+                  }
+                }
+              }
+              return 0;
+            }
+            function pruneStaleTransitionPoints1019() {
+              var b = getMemoryBuffer(mod);
+              var lp = ensureTpStaticList1019(b);
+              if (!lp) return;
+              b = getMemoryBuffer(mod);
+              var arr = readU32(b, lp + 8);
+              var cnt = readU32(b, lp + 12) | 0;
+              if (cnt <= 0 || cnt > 256 || !isValidHeapPtr(b, arr, 16 + cnt * 4)) return;
+              var compGetGo = table.get(28128), getGoScene = table.get(118200);
+              var w = 0, pruned = 0;
+              for (var i = 0; i < cnt; i++) {
+                b = getMemoryBuffer(mod);
+                var tp = readU32(b, arr + 16 + i * 4);
+                var drop = !tp || !isValidHeapPtr(b, tp, 12) || readU32(b, tp + 8) === 0;
+                if (!drop && typeof compGetGo === 'function' && typeof getGoScene === 'function') {
+                  var go = compGetGo(tp | 0, 0) >>> 0;
+                  if (!go || !isValidHeapPtr(b, go, 12) || readU32(b, go + 8) === 0) {
+                    drop = true;
+                  } else {
+                    var sh = getGoScene(go | 0, 0) >>> 0;
+                    if (sh && (isolatedHandles1007[sh] || outgoingIsolatedSet1019[sh])) {
+                      drop = true;
+                    }
+                  }
+                }
+                if (drop) {
+                  pruned++;
+                  continue;
+                }
+                b = getMemoryBuffer(mod);
+                if (w !== i) writeU32(b, arr + 16 + w * 4, tp);
+                w++;
+              }
+              if (pruned > 0) {
+                b = getMemoryBuffer(mod);
+                for (var z = w; z < cnt; z++) writeU32(b, arr + 16 + z * 4, 0);
+                writeU32(b, lp + 12, w);
+                writeU32(b, lp + 16, (readU32(b, lp + 16) + 1) >>> 0);
+                stage1019.staleTpPruned += pruned;
+              }
+            }
+            if (tryOptHook(52810, function (orig) {
+              return function (gmPtr, methodInfo) {
+                try {
+                  var g = gmPtr >>> 0;
+                  var b = getMemoryBuffer(mod);
+                  if (g && isValidHeapPtr(b, g, 368)) {
+                    var compGetGo = table.get(28128), getGoScene = table.get(118200);
+                    var isOutObj = function (obj) {
+                      if (!obj || !isValidHeapPtr(b, obj, 12) || readU32(b, obj + 8) === 0) return true;
+                      if (typeof compGetGo === 'function' && typeof getGoScene === 'function') {
+                        var go = compGetGo(obj | 0, 0) >>> 0;
+                        var sh = go ? (getGoScene(go | 0, 0) >>> 0) : 0;
+                        if (sh && (isolatedHandles1007[sh] || outgoingIsolatedSet1019[sh])) return true;
+                      }
+                      return false;
+                    };
+                    var smPtr = readU32(b, g + 352);
+                    if (smPtr && isValidHeapPtr(b, smPtr, 12) && readCStr1007(b, readU32(b, readU32(b, smPtr) + 8)) === 'CustomSceneManager' && isOutObj(smPtr)) {
+                      var findSm = table.get(52827);
+                      if (typeof findSm === 'function') {
+                        findSm(g | 0, 0);
+                        stage1019.smRebound++;
+                      }
+                    }
+                    b = getMemoryBuffer(mod);
+                    var tmPtr = readU32(b, g + 360);
+                    var tmDead = !tmPtr || !isValidHeapPtr(b, tmPtr, 12) || readU32(b, tmPtr + 8) === 0 ||
+                      (readCStr1007(b, readU32(b, readU32(b, tmPtr) + 8)) === 'tk2dTileMap' && isOutObj(tmPtr));
+                    if (tmDead) {
+                      var refTm = table.get(52857);
+                      if (typeof refTm === 'function') {
+                        refTm(g | 0, 0, 0);
+                        stage1019.tilemapRebound++;
+                      }
+                    }
+                    if (Object.keys(isolatedHandles1007).length > 0 || Object.keys(outgoingIsolatedSet1019).length > 0) {
+                      pruneStaleTransitionPoints1019();
+                    }
+                  }
+                } catch (e19) {
+                  rec1019Err('onNextLevelReady', e19);
+                }
+                return orig(gmPtr, methodInfo);
+              };
+            })) {
+              stage1019.installed = true;
+            }
+            var mrBadHeroTicks1019 = 0, mrBadSceneryTicks1019 = 0;
+            if (!root.__ssWatchdogTimer1019) {
+              root.__ssWatchdogTimer1019 = setInterval(function () {
+                try {
+                  if (!isLiveWasmRuntime(mod, table)) return;
+                  var stNow = (root.__ssEngineBridge && typeof root.__ssEngineBridge.getState === 'function')
+                    ? root.__ssEngineBridge.getState() : null;
+                  if (!stNow || !stNow.ready || stNow.inMenu || stNow.sceneName !== 'Memory_Red' || stNow.gameState !== 4) {
+                    mrBadHeroTicks1019 = 0;
+                    mrBadSceneryTicks1019 = 0;
+                    return;
+                  }
+                  var b = getMemoryBuffer(mod);
+                  if (!b || !stNow.gmPtr || !isValidHeapPtr(b, stNow.gmPtr, 360)) return;
+                  var hcPtr = readU32(b, (stNow.gmPtr + 344) >>> 0);
+                  var compGetGo = table.get(28128), getCompCnt = table.get(118161), getCompAt = table.get(118163);
+                  if (!hcPtr || !isValidHeapPtr(b, hcPtr, 16) || !readU32(b, hcPtr + 8) ||
+                      readCStr1007(b, readU32(b, readU32(b, hcPtr) + 8)) !== 'HeroController') {
+                    mrBadHeroTicks1019 = 0;
+                    mrBadSceneryTicks1019 = 0;
+                    return;
+                  }
+                  var hcKl = readU32(b, hcPtr);
+                  if (hcAcceptingInputOff1019 === -2) {
+                    hcAcceptingInputOff1019 = findFieldOffsetOnKlass1019(b, hcKl, 'acceptingInput');
+                    stage1019.hcAcceptingInputOff = hcAcceptingInputOff1019;
+                  }
+                  if (hcControlRelinqOff1019 === -2) {
+                    hcControlRelinqOff1019 = findFieldOffsetOnKlass1019(b, hcKl, 'controlReqlinquished');
+                    stage1019.hcControlRelinqOff = hcControlRelinqOff1019;
+                  }
+                  var u8w = new Uint8Array(b);
+                  var acc = (hcAcceptingInputOff1019 > 0 && isValidHeapPtr(b, hcPtr, hcAcceptingInputOff1019 + 1))
+                    ? (u8w[(hcPtr + hcAcceptingInputOff1019) >>> 0] | 0) : 0;
+                  var relinq = (hcControlRelinqOff1019 > 0 && isValidHeapPtr(b, hcPtr, hcControlRelinqOff1019 + 1))
+                    ? (u8w[(hcPtr + hcControlRelinqOff1019) >>> 0] | 0) : 0;
+                  var inPlayControl = (acc === 1 && relinq === 0);
+                  if (!inPlayControl) {
+                    mrBadHeroTicks1019 = 0;
+                    mrBadSceneryTicks1019 = 0;
+                    return;
+                  }
+                  if (typeof compGetGo === 'function' && typeof getCompCnt === 'function' && typeof getCompAt === 'function') {
+                    var hcGo = compGetGo(hcPtr | 0, 0) >>> 0;
+                    var cCnt = hcGo ? Math.min(getCompCnt(hcGo | 0, 0) | 0, 32) : 0;
+                    var mrPtr = 0;
+                    for (var ci = 0; ci < cCnt; ci++) {
+                      var comp = getCompAt(hcGo | 0, ci | 0, 0) >>> 0;
+                      b = getMemoryBuffer(mod);
+                      if (comp && isValidHeapPtr(b, comp, 12) && readCStr1007(b, readU32(b, readU32(b, comp) + 8)) === 'MeshRenderer') {
+                        mrPtr = comp;
+                        break;
+                      }
+                    }
+                    var getRendEn = table.get(115814), setRendEn = table.get(115815);
+                    if (mrPtr && typeof getRendEn === 'function' && typeof setRendEn === 'function') {
+                      if ((getRendEn(mrPtr | 0, 0) | 0) === 0) {
+                        mrBadHeroTicks1019++;
+                        if (mrBadHeroTicks1019 >= 2) {
+                          setRendEn(mrPtr | 0, 1, 0);
+                          stage1019.heroMeshRecovered++;
+                          mrBadHeroTicks1019 = 0;
+                        }
+                      } else {
+                        mrBadHeroTicks1019 = 0;
+                      }
+                    }
+                  } else {
+                    mrBadHeroTicks1019 = 0;
+                  }
+                  var getAct = table.get(118915), getRoots = table.get(118892);
+                  var getActiveSelf = table.get(118170), getGoTf = table.get(29799);
+                  var getChildCnt = table.get(35908), getChild = table.get(35909);
+                  if (typeof getAct === 'function' && typeof getRoots === 'function' &&
+                      typeof getActiveSelf === 'function' && typeof getGoTf === 'function' &&
+                      typeof getChildCnt === 'function' && typeof getChild === 'function' &&
+                      typeof compGetGo === 'function') {
+                    var actH = getAct(0) >>> 0;
+                    if (actH) {
+                      var sp = mod.asm.dl(), arrPtr = 0;
+                      try {
+                        var sPtr = mod.asm.fl(16) >>> 0;
+                        var b0 = getMemoryBuffer(mod);
+                        if (isValidHeapPtr(b0, sPtr, 4)) {
+                          writeU32(b0, sPtr, actH);
+                          arrPtr = getRoots(sPtr | 0, 0) >>> 0;
+                        }
+                      } finally { mod.asm.el(sp); }
+                      b = getMemoryBuffer(mod);
+                      var rLen = (arrPtr && isValidHeapPtr(b, arrPtr, 16)) ? Math.min(readU32(b, arrPtr + 12) | 0, 256) : 0;
+                      for (var ri = 0; ri < rLen; ri++) {
+                        var rgo = readU32(b, arrPtr + 16 + ri * 4);
+                        if (!rgo || !isValidHeapPtr(b, rgo, 12) || readU32(b, rgo + 8) === 0) continue;
+                        if (getGoName1019(rgo) !== 'Scenery Groups') continue;
+                        var sgTf = getGoTf(rgo | 0, 0) >>> 0;
+                        var sgCnt = sgTf ? Math.min(getChildCnt(sgTf | 0, 0) | 0, 16) : 0;
+                        var anyActive = false, byName = Object.create(null);
+                        for (var si = 0; si < sgCnt; si++) {
+                          var ctf = getChild(sgTf | 0, si | 0, 0) >>> 0;
+                          var cgo = ctf ? (compGetGo(ctf | 0, 0) >>> 0) : 0;
+                          if (!cgo) continue;
+                          var cnm = getGoName1019(cgo);
+                          byName[cnm] = cgo;
+                          if ((getActiveSelf(cgo | 0, 0) | 0) !== 0) anyActive = true;
+                        }
+                        if (!anyActive && sgCnt > 0) {
+                          mrBadSceneryTicks1019++;
+                          if (mrBadSceneryTicks1019 >= 2) {
+                            var gate = lastEntryGate1019 || '';
+                            var pick = /Weaver/i.test(gate) ? 'Deepnest Scenery'
+                              : (/Beast/i.test(gate) ? 'Hive Scenery'
+                              : (/Hive|Root/i.test(gate) ? 'End Scenery' : 'Entry Scenery'));
+                            var targetGo = byName[pick] || byName['Entry Scenery'] || byName['Deepnest Scenery'];
+                            var setActS = targetGo ? resolveGoSetActive1017(targetGo) : 0;
+                            if (targetGo && setActS && typeof table.get(setActS) === 'function') {
+                              table.get(setActS)(targetGo | 0, 1, 0);
+                              stage1019.sceneryRecovered++;
+                              mrBadSceneryTicks1019 = 0;
+                            }
+                          }
+                        } else {
+                          mrBadSceneryTicks1019 = 0;
+                        }
+                        break;
+                      }
+                    }
+                  }
+                } catch (ew) {
+                  rec1019Err('watchdog', ew);
+                }
+              }, 1000);
+            }
           })();
         }
       }

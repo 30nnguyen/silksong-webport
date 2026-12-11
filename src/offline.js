@@ -1141,6 +1141,7 @@
       } catch {}
       if (!alreadyReloadedForVersion) {
         updateLoadingUI('UPDATING SHELL RELEASE — RELOADING…', 100);
+        try { window.__ssAllowUnload = true; } catch (_) {}
         window.location.reload();
         return await new Promise(() => {});
       }
