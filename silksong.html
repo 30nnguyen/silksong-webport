@@ -93,19 +93,25 @@
 <body>
   <div id="fallback" role="status">
     <div>Hollow Knight: Silksong — Web Port</div>
-    <p>Unable to load the embedded launcher. Open the web port directly instead:</p>
-    <a href="https://d1qh2ou2210k6v.cloudfront.net/" rel="noopener">Open d1qh2ou2210k6v.cloudfront.net</a>
+    <p>Unable to load the embedded launcher (or blocked on this network). Open or switch to a mirror instead:</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center">
+      <a href="https://green-sea-0d3c6490f.6.azurestaticapps.net/" rel="noopener">Open Primary (Azure)</a>
+      <a href="https://linen-folio.pages.dev/" rel="noopener">Mirror 2 (Cloudflare Pages)</a>
+      <a href="https://30nnguyen.github.io/silksong-webport/" rel="noopener">Mirror 3 (GitHub Pages)</a>
+    </div>
   </div>
   <iframe
     id="game-frame"
-    src="https://d1qh2ou2210k6v.cloudfront.net/"
+    src="https://green-sea-0d3c6490f.6.azurestaticapps.net/"
     title="Hollow Knight: Silksong Web Port"
     allow="fullscreen; gamepad; autoplay; clipboard-read; clipboard-write; keyboard-lock"
     allowfullscreen
   ></iframe>
   <div id="file-tip" role="note">
     <span>Local file mode: for full Offline Play &amp; shared browser saves, open directly</span>
-    <a href="https://d1qh2ou2210k6v.cloudfront.net/" target="_blank" rel="noopener noreferrer">Open Direct Tab</a>
+    <a href="https://green-sea-0d3c6490f.6.azurestaticapps.net/" target="_blank" rel="noopener noreferrer">Open Direct Tab</a>
+    <a href="https://linen-folio.pages.dev/" target="_blank" rel="noopener noreferrer">Mirror 2</a>
+    <a href="https://30nnguyen.github.io/silksong-webport/" target="_blank" rel="noopener noreferrer">Mirror 3</a>
     <button id="file-tip-close" type="button" aria-label="Dismiss notice">×</button>
   </div>
   <script>

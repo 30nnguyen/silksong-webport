@@ -332,6 +332,10 @@
     try {
       const suffix = extractStreamingSuffix(url, entry);
       if (!suffix) return null;
+      if (/^https?:\/\//i.test(STREAMING_ASSETS_TERTIARY_PATH)) {
+        const alt = STREAMING_ASSETS_TERTIARY_PATH.replace(/\/+$/, '') + '/' + suffix;
+        return alt !== url ? alt : null;
+      }
       const originBase = baseURL || (typeof self !== 'undefined' && self.location && self.location.href) || '';
       if (!originBase || !/^https?:\/\//i.test(originBase)) return null;
       const dir = pageDirectoryURL(originBase);
@@ -353,6 +357,7 @@
       if (p.includes('/aa-meta/')) return 'cf-meta';
       if (h.includes('workers.dev')) return 'r2';
       if (h.includes('oraclecloud.com')) return 'oci';
+      if (h.includes('huggingface.co') || h.endsWith('.hf.co')) return 'cf-fb';
       if (h.includes('cloudfront.net')) return 'cf';
       return h || 'origin';
     } catch {
@@ -403,6 +408,9 @@
 
     function tertiaryBase(baseURL) {
       if (!STREAMING_ASSETS_TERTIARY_PATH) return '';
+      if (/^https?:\/\//i.test(STREAMING_ASSETS_TERTIARY_PATH)) {
+        return STREAMING_ASSETS_TERTIARY_PATH.replace(/\/+$/, '');
+      }
       try {
         const originBase = baseURL || (typeof self !== 'undefined' && self.location && self.location.href) || '';
         if (!originBase || !/^https?:\/\//i.test(originBase)) return '';

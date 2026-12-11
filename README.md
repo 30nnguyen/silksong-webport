@@ -1,8 +1,11 @@
 # Hollow Knight: Silksong — Web Port
 
-> **Play Now (Recommended — Full Offline Support):** **[https://d1qh2ou2210k6v.cloudfront.net/](https://d1qh2ou2210k6v.cloudfront.net/)**
+> **Play Now (Full Offline Support & Auto-Failover):**
+> 1. **Primary (Recommended — School/Chromebook Friendly):** **[https://green-sea-0d3c6490f.6.azurestaticapps.net/](https://green-sea-0d3c6490f.6.azurestaticapps.net/)**
+> 2. **Mirror 2 (Unlimited Bandwidth):** **[https://linen-folio.pages.dev/](https://linen-folio.pages.dev/)**
+> 3. **Mirror 3 (GitHub Pages):** **[https://30nnguyen.github.io/silksong-webport/](https://30nnguyen.github.io/silksong-webport/)**
 >
-> **Standalone `.html` Launcher:** Download **[`silksong.html`](https://github.com/30nnguyen/silksong-webport/releases/latest/download/silksong.html)** and open it in Chrome or Edge. *(Use the direct link above for full Offline Play and shared browser saves.)*
+> **Standalone `.html` Launcher:** Download **[`silksong.html`](https://github.com/30nnguyen/silksong-webport/releases/latest/download/silksong.html)** and open it in Chrome or Edge. *(Use the direct links above for full Offline Play and shared browser saves.)*
 >
 > **Found a bug?** **[Open a Bug Report](https://github.com/30nnguyen/silksong-webport/issues/new/choose)** — or click **Report on GitHub (Auto-Filled)** on any crash popup.
 
@@ -35,7 +38,7 @@ Play *Hollow Knight: Silksong* in your browser (WebGPU & WebGL 2) with full HD a
 - **Browser Requirements:** 64-bit desktop Chrome or Edge recommended. Mobile browsers are not recommended due to strict OS tab memory limits.
 - **8 GB Chromebooks & Low-RAM Laptops:** Set **Scale** to `0.5×` or `0.75×` in Settings (`Ctrl + Shift + S`), close other tabs, and **save at a bench and reload the tab every ~60–90 minutes** (or before final bosses/endings). Browsers cannot shrink WebAssembly memory once grown over long multi-area sessions, so a quick refresh frees ~1–1.5 GB cleanly without losing your save.
 - **ARM / Mobile GPUs (e.g. Mali):** Automatically fall back to WebGL 2 when the OS driver lacks WebGPU support.
-- **Standalone `.html` (`file://`):** Browsers restrict Service Worker offline caching inside `file://` frames — open the CloudFront URL directly to cache all 210 files for offline play.
+- **Standalone `.html` (`file://`):** Browsers restrict Service Worker offline caching inside `file://` frames — open one of the direct links above to cache all 210 files for offline play.
 
 ## Bug Reports, Docs & Source
 

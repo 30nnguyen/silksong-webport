@@ -986,9 +986,14 @@ async function resolveStreamingAssetsHost() {
   if (hostMgr && STREAMING_ASSETS_URL !== "StreamingAssets") {
     hostMgr.setPrimaryBase(STREAMING_ASSETS_URL);
   }
-  const tertiaryBaseUrl = STREAMING_ASSETS_TERTIARY_PATH && /^https?:\/\//i.test(window.location.href)
-    ? new URL(STREAMING_ASSETS_TERTIARY_PATH.replace(/^\/+|\/+$/g, ""), window.location.href).href.replace(/\/+$/, "")
-    : "";
+  const tertiaryIsExternal = /^https?:\/\//i.test(STREAMING_ASSETS_TERTIARY_PATH);
+  const tertiaryBaseUrl = !STREAMING_ASSETS_TERTIARY_PATH
+    ? ""
+    : (tertiaryIsExternal
+      ? STREAMING_ASSETS_TERTIARY_PATH.replace(/\/+$/, "")
+      : (/^https?:\/\//i.test(window.location.href)
+        ? new URL(STREAMING_ASSETS_TERTIARY_PATH.replace(/^\/+|\/+$/g, ""), window.location.href).href.replace(/\/+$/, "")
+        : ""));
   function applyEngineBuildForTier(tier) {
     if (ENGINE_BUILD_URL === "Build") return;
     if (tier === "cf-fb") {
@@ -1079,7 +1084,7 @@ async function resolveStreamingAssetsHost() {
     return;
   }
   if (tertiaryBaseUrl) {
-    const p3 = await probeSettingsJson(tertiaryBaseUrl + "/aa/settings.json", 6000, false);
+    const p3 = await probeSettingsJson(tertiaryBaseUrl + "/aa/settings.json", 6000, tertiaryIsExternal);
     if (p3.ok || p2.reason === "network_err" || p2.reason === "html_block_page" || p2.reason === "html_body" || /^http_(?:403|5\d\d)$/.test(p2.reason)) {
       config.streamingAssetsUrl = tertiaryBaseUrl;
       window.__ssActiveAssetBase = tertiaryBaseUrl;

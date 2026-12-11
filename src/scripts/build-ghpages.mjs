@@ -88,7 +88,9 @@ function parseArgs(argv) {
     }
   }
   if (opts.tertiaryAssetPath) {
-    opts.tertiaryAssetPath = opts.tertiaryAssetPath.replace(/^\/+|\/+$/g, '');
+    opts.tertiaryAssetPath = /^https?:\/\//i.test(opts.tertiaryAssetPath)
+      ? opts.tertiaryAssetPath.replace(/\/+$/, '')
+      : opts.tertiaryAssetPath.replace(/^\/+|\/+$/g, '');
   }
   if (!opts.domains.length) throw new Error('--domains must contain at least one hostname');
   return opts;
