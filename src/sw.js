@@ -106,6 +106,10 @@ function parseContentManifest(manifest) {
   return map;
 }
 
+function isEngineBuildPathname(p) {
+  return /(?:^|\/)Build\/w-pt\.(?:data|wasm)\.unityweb$/i.test(String(p || ''));
+}
+
 function lookupContentEntry(map, reqUrl) {
   if (!map || !reqUrl) return null;
   const direct = map.get(reqUrl);
@@ -113,12 +117,23 @@ function lookupContentEntry(map, reqUrl) {
   try {
     const parsed = new URL(reqUrl);
     const saIdx = parsed.pathname.indexOf('/StreamingAssets/');
-    if (saIdx < 0) return null;
-    const suffix = parsed.pathname.slice(saIdx);
-    for (const [kUrl, info] of map.entries()) {
-      try {
-        if (new URL(kUrl).pathname.endsWith(suffix)) return info;
-      } catch {}
+    if (saIdx >= 0) {
+      const suffix = parsed.pathname.slice(saIdx);
+      for (const [kUrl, info] of map.entries()) {
+        try {
+          if (new URL(kUrl).pathname.endsWith(suffix)) return info;
+        } catch {}
+      }
+      return null;
+    }
+    const engMatch = parsed.pathname.match(/\/Build\/w-pt\.(?:data|wasm)\.unityweb$/i);
+    if (engMatch) {
+      const engSuffix = engMatch[0].toLowerCase();
+      for (const [kUrl, info] of map.entries()) {
+        try {
+          if (new URL(kUrl).pathname.toLowerCase().endsWith(engSuffix)) return info;
+        } catch {}
+      }
     }
   } catch {}
   return null;
@@ -718,7 +733,9 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' && request.method !== 'HEAD') return;
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
-  if (!sameOrigin && !url.pathname.includes('/StreamingAssets/')) return;
+  const isStreamingPath = url.pathname.includes('/StreamingAssets/');
+  const isEngineBuildPath = isEngineBuildPathname(url.pathname);
+  if (!sameOrigin && !isStreamingPath && !isEngineBuildPath) return;
 
   for (const name of url.searchParams.keys()) {
     if (/^(?:token|__auth|__gate|sig|cookie)$/i.test(name)) return;
@@ -756,7 +773,8 @@ self.addEventListener('fetch', event => {
     }
 
     const isStreamingPath = url.pathname.includes('/StreamingAssets/');
-    if (sameOrigin && !isStreamingPath) {
+    const isEngineBuildPath = isEngineBuildPathname(url.pathname);
+    if (sameOrigin && !isStreamingPath && !isEngineBuildPath) {
       const navigation = await getShellNavigation(event.clientId);
       if (navigation?.version === null) {
         try {
@@ -773,7 +791,7 @@ self.addEventListener('fetch', event => {
 
     const generation = await contentForClient(event.clientId);
     const contentInfo = lookupContentEntry(generation?.map, request.url);
-    if (!sameOrigin && !contentInfo && !isStreamingPath) {
+    if (!sameOrigin && !contentInfo && !isStreamingPath && !isEngineBuildPath) {
       return fetch(request);
     }
 
@@ -791,7 +809,7 @@ self.addEventListener('fetch', event => {
     }
 
     let netResponse;
-    if (isStreamingPath || (!sameOrigin && contentInfo)) {
+    if (isStreamingPath || isEngineBuildPath || (!sameOrigin && contentInfo)) {
       const rawRange = request.headers.get('Range');
       const safelistedRange = rawRange && rawRange.length <= 128 && /^bytes=\d+-\d*$/i.test(rawRange.trim())
         ? rawRange.trim() : null;

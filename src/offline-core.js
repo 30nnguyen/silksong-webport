@@ -9,6 +9,7 @@
   const STREAMING_ASSETS_TERTIARY_PATH = "";
   const SHELL_EPOCH = 4;
   const AA_META_RE = /^aa\/(settings\.json|catalog\.bin|catalog\.hash)$/i;
+  const ENGINE_BUILD_RE = /(?:^|\/)(Build\/w-pt\.(?:data|wasm)\.unityweb)$/i;
   const MIME = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i;
   const LARGE_SINGLE_LANE_BYTES = 36 * 1024 * 1024;
   const RETRYABLE_HTTP_STATUS = new Set([403, 407, 408, 425, 429, 451, 500, 502, 503, 504]);
@@ -268,6 +269,35 @@
 
   function isAaMetaSuffix(suffix) {
     return Boolean(suffix && AA_META_RE.test(suffix));
+  }
+
+  function extractEngineBuildSuffix(url, entry) {
+    try {
+      if (entry && typeof entry.path === 'string') {
+        const m = entry.path.match(ENGINE_BUILD_RE);
+        if (m) return m[1];
+      }
+      if (!url) return null;
+      const baseHref = (typeof self !== 'undefined' && self.location && self.location.href) || 'https://localhost/';
+      const parsed = new URL(url, baseHref);
+      const m = parsed.pathname.match(ENGINE_BUILD_RE);
+      return m ? m[1] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function engineRootFromStreamingBase(base) {
+    if (typeof base !== 'string' || !base) return '';
+    return base.replace(/\/+$/, '').replace(/\/StreamingAssets$/i, '');
+  }
+
+  function fallbackEngineUrl(url, entry) {
+    const engRel = extractEngineBuildSuffix(url, entry);
+    const fbRoot = engineRootFromStreamingBase(STREAMING_ASSETS_FALLBACK_URL);
+    if (!engRel || !fbRoot) return null;
+    const alt = fbRoot + '/' + engRel;
+    return alt !== url ? alt : null;
   }
 
   function fallbackAssetUrl(url, entry) {
@@ -543,7 +573,25 @@
     function resolveUrl(rawUrl, entry, baseURL) {
       if (!rawUrl) return rawUrl;
       const suffix = extractStreamingSuffix(rawUrl, entry);
-      if (!suffix) return rawUrl;
+      if (!suffix) {
+        const engRel = extractEngineBuildSuffix(rawUrl, entry);
+        if (!engRel) return rawUrl;
+        const originBase = baseURL || (typeof self !== 'undefined' && self.location && self.location.href) || '';
+        const sameOriginRoot = (/^https?:\/\//i.test(originBase))
+          ? pageDirectoryURL(originBase).href.replace(/\/+$/, '') : '';
+        if ((activeTier === 'cf-fb' || failedTiers.oci) && sameOriginRoot) {
+          return sameOriginRoot + '/' + engRel;
+        }
+        const fbRoot = engineRootFromStreamingBase(fallbackBase());
+        if ((activeTier === 'oci' || preferFallback) && fbRoot && !failedTiers.oci) {
+          return fbRoot + '/' + engRel;
+        }
+        const priRoot = engineRootFromStreamingBase(primaryBase);
+        if (priRoot && !failedTiers.primary) {
+          return priRoot + '/' + engRel;
+        }
+        return rawUrl;
+      }
       if (activeTier === 'cf-fb') {
         const tb = tertiaryBase(baseURL);
         if (tb) return tb + '/' + suffix;
@@ -580,6 +628,35 @@
 
       const suffix = extractStreamingSuffix(rawUrl, entry);
       if (!suffix) {
+        const engRel = extractEngineBuildSuffix(rawUrl, entry);
+        if (engRel) {
+          const priRoot = engineRootFromStreamingBase(primaryBase);
+          const priEngUrl = priRoot ? (priRoot + '/' + engRel) : null;
+          const fbRoot = engineRootFromStreamingBase(fallbackBase());
+          const ociEngUrl = fbRoot ? (fbRoot + '/' + engRel) : null;
+          const sameRoot = (origin && /^https?:\/\//i.test(baseHref))
+            ? pageDirectoryURL(baseHref).href.replace(/\/+$/, '') : '';
+          const cfEngUrl = sameRoot ? (sameRoot + '/' + engRel) : null;
+          const rawIsR2 = hostTagFromUrl(rawUrl) === 'r2';
+          const r2EngUrl = priEngUrl || (rawIsR2 ? rawUrl : null);
+          if (r2EngUrl || ociEngUrl) {
+            if (activeTier === 'cf-fb' || failedTiers.oci) {
+              if (cfEngUrl) push(cfEngUrl, 'cf-fb');
+              if (ociEngUrl) push(ociEngUrl, 'oci');
+              if (r2EngUrl) push(r2EngUrl, 'primary');
+            } else if (activeTier === 'oci' || failedTiers.primary) {
+              if (ociEngUrl) push(ociEngUrl, 'oci');
+              if (cfEngUrl) push(cfEngUrl, 'cf-fb');
+              if (r2EngUrl) push(r2EngUrl, 'primary');
+            } else {
+              if (r2EngUrl) push(r2EngUrl, 'primary');
+              if (ociEngUrl) push(ociEngUrl, 'oci');
+              if (cfEngUrl) push(cfEngUrl, 'cf-fb');
+            }
+            push(rawUrl, 'direct');
+            return out;
+          }
+        }
         push(rawUrl, 'direct');
         return out;
       }
@@ -666,6 +743,7 @@
       resolveUrl,
       candidateUrls,
       extractStreamingSuffix,
+      extractEngineBuildSuffix,
       isAaMetaSuffix,
       cfFallbackAssetUrl,
       cfMetaAssetUrl,
@@ -692,6 +770,8 @@
       }
       const fb = fallbackAssetUrl(url, entry);
       if (fb && !out.includes(fb)) out.push(fb);
+      const fbEng = fallbackEngineUrl(url, entry);
+      if (fbEng && !out.includes(fbEng)) out.push(fbEng);
       const cfb = cfFallbackAssetUrl(url, entry, originBase);
       if (cfb && !out.includes(cfb)) out.push(cfb);
       const meta = cfMetaAssetUrl(url, entry, originBase);
@@ -1251,6 +1331,7 @@
     isBlockedOrInvalidResponse,
     isHtmlBytes,
     extractStreamingSuffix,
+    extractEngineBuildSuffix,
     isAaMetaSuffix,
     cfFallbackAssetUrl,
     cfMetaAssetUrl,

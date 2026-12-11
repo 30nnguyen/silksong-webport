@@ -484,7 +484,10 @@ function createUnityInstance(t, n, l) {
                 (hostMgr && hostMgr.extractStreamingSuffix(e)) ||
                 e.indexOf("/StreamingAssets/") >= 0
             ));
-            if (!isStreaming || !hostMgr) {
+            var isEngineBuild = Boolean(typeof e === "string" && hostMgr &&
+                typeof hostMgr.extractEngineBuildSuffix === "function" &&
+                hostMgr.extractEngineBuildSuffix(e));
+            if ((!isStreaming && !isEngineBuild) || !hostMgr) {
                 if (pinName) {
                     pinnedStats.misses++;
                     return fetch(e, t).then(function(resp) {
@@ -591,6 +594,14 @@ function createUnityInstance(t, n, l) {
                                     else if (cand.tier === "primary") hostMgr.markPrimaryFailed("unity_html_body");
                                 }
                                 lastErr = new Error("HTML block page received for " + cand.url);
+                                continue;
+                            }
+                            if (isEngineBuild && (!readResp || !readResp.parsedBody || readResp.parsedBody.byteLength < 1024 || readResp.parsedBody[0] !== 0x1f || readResp.parsedBody[1] !== 0x8b)) {
+                                if (cand.tier === "primary" || cand.tier === "oci") {
+                                    if (typeof hostMgr.markTierFailed === "function") hostMgr.markTierFailed(cand.tier, "unity_invalid_engine_gzip");
+                                    else if (cand.tier === "primary") hostMgr.markPrimaryFailed("unity_invalid_engine_gzip");
+                                }
+                                lastErr = new Error("Invalid .unityweb engine payload from " + cand.url);
                                 continue;
                             }
                             if (pinName && readResp && readResp.parsedBody && !isUnityFsBytes(readResp.parsedBody)) {

@@ -46,6 +46,7 @@ function parseArgs(argv) {
   const opts = {
     out: path.join(ROOT, 'dist', 'ghpages'),
     assetBase: DEFAULT_ASSET_BASE,
+    engineAssetBase: '',
     fallbackAssetBase: '',
     tertiaryAssetPath: '',
     aaMetaDir: '',
@@ -57,6 +58,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--out') opts.out = path.resolve(argv[++i]);
     else if (a === '--asset-base') opts.assetBase = argv[++i];
+    else if (a === '--engine-asset-base') opts.engineAssetBase = argv[++i];
     else if (a === '--fallback-asset-base') opts.fallbackAssetBase = argv[++i];
     else if (a === '--tertiary-asset-path') opts.tertiaryAssetPath = argv[++i];
     else if (a === '--aa-meta-dir') opts.aaMetaDir = path.resolve(argv[++i]);
@@ -72,6 +74,12 @@ function parseArgs(argv) {
   if (!opts.assetBase.endsWith('/')) opts.assetBase += '/';
   if (!/^https:\/\/.+\/StreamingAssets\/$/i.test(opts.assetBase)) {
     throw new Error(`Invalid --asset-base (must be HTTPS ending with /StreamingAssets/): ${opts.assetBase}`);
+  }
+  if (opts.engineAssetBase) {
+    if (!opts.engineAssetBase.endsWith('/')) opts.engineAssetBase += '/';
+    if (!/^https:\/\/.+\/Build\/$/i.test(opts.engineAssetBase)) {
+      throw new Error(`Invalid --engine-asset-base (must be HTTPS ending with /Build/): ${opts.engineAssetBase}`);
+    }
   }
   if (opts.fallbackAssetBase) {
     if (!opts.fallbackAssetBase.endsWith('/')) opts.fallbackAssetBase += '/';
@@ -236,6 +244,17 @@ async function processIndexHtml(rawHtml, opts) {
     throw new Error('Failed to rewrite STREAMING_ASSETS_URL in index.html');
   }
   replaced = injectFallbackAssetBase(replaced, opts);
+  if (opts.engineAssetBase) {
+    const engNoSlash = opts.engineAssetBase.replace(/\/+$/, '');
+    const withEng = replaced.replace(
+      /\bconst\s+ENGINE_BUILD_URL\s*=\s*(["'])Build\1\s*;/,
+      `const ENGINE_BUILD_URL = ${JSON.stringify(engNoSlash)};`
+    );
+    if (withEng === replaced) {
+      throw new Error('Failed to rewrite ENGINE_BUILD_URL in index.html');
+    }
+    replaced = withEng;
+  }
 
   // Terser-only minify for hot pixel-loop inline scripts marked data-ss-fast-minify="1"
   // (avoids control-flow flattening inside 200M-pixel texture downsampler inner loops)
@@ -306,6 +325,7 @@ async function main() {
   const t0 = Date.now();
   console.log(`[build-ghpages] out=${opts.out}`);
   console.log(`[build-ghpages] assetBase=${opts.assetBase}`);
+  if (opts.engineAssetBase) console.log(`[build-ghpages] engineAssetBase=${opts.engineAssetBase}`);
   if (opts.fallbackAssetBase) console.log(`[build-ghpages] fallbackAssetBase=${opts.fallbackAssetBase}`);
   if (opts.tertiaryAssetPath) console.log(`[build-ghpages] tertiaryAssetPath=${opts.tertiaryAssetPath}`);
   console.log(`[build-ghpages] domains=${opts.domains.join(',')}`);
@@ -448,9 +468,10 @@ async function main() {
   const contentEntries = [];
   for (const rel of ENGINE_CONTENT_FILES) {
     const bytes = await readFile(path.join(opts.out, rel));
+    const engSuffix = rel.slice('Build/'.length);
     contentEntries.push({
       path: rel,
-      url: rel,
+      url: opts.engineAssetBase ? (opts.engineAssetBase + engSuffix) : rel,
       bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
       mime: mimeFor(rel),

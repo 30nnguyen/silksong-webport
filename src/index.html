@@ -966,11 +966,12 @@ function unityShowBanner(msg, type){
 const STREAMING_ASSETS_URL = "StreamingAssets";
 const STREAMING_ASSETS_FALLBACK_URL = "";
 const STREAMING_ASSETS_TERTIARY_PATH = "";
+const ENGINE_BUILD_URL = "Build";
 const buildUrl = "Build";
 const config = {
-  dataUrl: buildUrl + "/w-pt.data.unityweb",
+  dataUrl: ENGINE_BUILD_URL.replace(/\/+$/, "") + "/w-pt.data.unityweb",
   frameworkUrl: buildUrl + "/w-pt.framework.js.unityweb",
-  codeUrl: buildUrl + "/w-pt.wasm.unityweb",
+  codeUrl: ENGINE_BUILD_URL.replace(/\/+$/, "") + "/w-pt.wasm.unityweb",
   streamingAssetsUrl: STREAMING_ASSETS_URL,
   companyName: "",
   productName: "",
@@ -987,6 +988,19 @@ async function resolveStreamingAssetsHost() {
   const tertiaryBaseUrl = STREAMING_ASSETS_TERTIARY_PATH && /^https?:\/\//i.test(window.location.href)
     ? new URL(STREAMING_ASSETS_TERTIARY_PATH.replace(/^\/+|\/+$/g, ""), window.location.href).href.replace(/\/+$/, "")
     : "";
+  function applyEngineBuildForTier(tier) {
+    if (ENGINE_BUILD_URL === "Build") return;
+    if (tier === "cf-fb") {
+      config.dataUrl = buildUrl + "/w-pt.data.unityweb";
+      config.codeUrl = buildUrl + "/w-pt.wasm.unityweb";
+      return;
+    }
+    if (tier === "oci" && STREAMING_ASSETS_FALLBACK_URL) {
+      const fbEngRoot = STREAMING_ASSETS_FALLBACK_URL.replace(/\/+$/, "").replace(/\/StreamingAssets$/i, "") + "/Build";
+      config.dataUrl = fbEngRoot + "/w-pt.data.unityweb";
+      config.codeUrl = fbEngRoot + "/w-pt.wasm.unityweb";
+    }
+  }
   if ((!STREAMING_ASSETS_FALLBACK_URL && !tertiaryBaseUrl) || STREAMING_ASSETS_URL === "StreamingAssets") return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   try {
@@ -995,6 +1009,7 @@ async function resolveStreamingAssetsHost() {
     if ((savedTier === "cf-fb" || hmTier === "cf-fb") && tertiaryBaseUrl) {
       config.streamingAssetsUrl = tertiaryBaseUrl;
       window.__ssActiveAssetBase = tertiaryBaseUrl;
+      applyEngineBuildForTier("cf-fb");
       if (hostMgr && hostMgr.markTierFailed) hostMgr.markTierFailed("oci", "sticky_session");
       return;
     }
@@ -1003,6 +1018,7 @@ async function resolveStreamingAssetsHost() {
         STREAMING_ASSETS_FALLBACK_URL) {
       config.streamingAssetsUrl = STREAMING_ASSETS_FALLBACK_URL;
       window.__ssActiveAssetBase = STREAMING_ASSETS_FALLBACK_URL;
+      applyEngineBuildForTier("oci");
       if (hostMgr) hostMgr.markPrimaryFailed("sticky_session");
       return;
     }
@@ -1051,6 +1067,7 @@ async function resolveStreamingAssetsHost() {
   if (p2.ok) {
     config.streamingAssetsUrl = STREAMING_ASSETS_FALLBACK_URL;
     window.__ssActiveAssetBase = STREAMING_ASSETS_FALLBACK_URL;
+    applyEngineBuildForTier("oci");
     if (hostMgr) hostMgr.markPrimaryFailed("probe_" + p1.reason);
     try {
       if (typeof sessionStorage !== "undefined") {
@@ -1065,6 +1082,7 @@ async function resolveStreamingAssetsHost() {
     if (p3.ok || p2.reason === "network_err" || p2.reason === "html_block_page" || p2.reason === "html_body" || /^http_(?:403|5\d\d)$/.test(p2.reason)) {
       config.streamingAssetsUrl = tertiaryBaseUrl;
       window.__ssActiveAssetBase = tertiaryBaseUrl;
+      applyEngineBuildForTier("cf-fb");
       if (hostMgr && hostMgr.markTierFailed) hostMgr.markTierFailed("oci", "probe_" + p2.reason);
       else if (hostMgr) hostMgr.markPrimaryFailed("probe_" + p1.reason);
       try {
@@ -1079,6 +1097,7 @@ async function resolveStreamingAssetsHost() {
   if (STREAMING_ASSETS_FALLBACK_URL) {
     config.streamingAssetsUrl = STREAMING_ASSETS_FALLBACK_URL;
     window.__ssActiveAssetBase = STREAMING_ASSETS_FALLBACK_URL;
+    applyEngineBuildForTier("oci");
     if (hostMgr) hostMgr.markPrimaryFailed("probe_" + p1.reason);
     try { if (typeof sessionStorage !== "undefined") sessionStorage.setItem("ss_asset_host_fb", "1"); } catch (_) {}
   }
