@@ -15,7 +15,8 @@ This directory contains the **unobfuscated client, runtime hardening, offline ca
 | [`offline-core.js`](offline-core.js) | Shared streaming SHA-256 verifier, Cache Storage integrity layer, blocked-response detection, and unified 3-tier asset host controller (`primary` → `oci` → same-origin `/sa-fb/` + `/aa-meta/`). |
 | [`sw.js`](sw.js) | Service Worker serving cached shell/content assets offline, intercepting `StreamingAssets/*` ranges with transparent failover, and self-healing stale shell epochs. |
 | [`offline.js`](offline.js) | Main-thread offline sync controller, full-game download/verify progress tracking, and fallback direct-to-IDB/Cache download when SW is unavailable. |
-| [`save-tools.js`](save-tools.js) / [`save-ui.js`](save-ui.js) | PC-compatible `.dat` / `.json` save backup & drag-and-drop import into `IndexedDB` (`idbfs`), live no-reload slot refresh, Render Scale control, `✦ Free Memory`, `↻ Refresh Files`, and `Clear Cache` settings drawer (`Ctrl + Shift + S`). |
+| [`save-tools.js`](save-tools.js) / [`save-ui.js`](save-ui.js) | PC-compatible `.dat` / `.json` save backup, cross-device JSON editing, and drag-and-drop import into `IndexedDB` (`idbfs`), live no-reload slot refresh, Render Scale control, `✦ Free Memory`, `↻ Refresh Files`, and `Clear Cache` settings drawer (`Ctrl + Shift + S`). |
+| [`mod-api.js`](mod-api.js) | Explicitly selected local JavaScript mods with a small lifecycle API (`game:ready`, `save:imported`, `memory:cleaned`, and `offline-cache:cleared`). Example mods ship in the adjacent [`mods/`](mods/) folder. |
 | [`ss-save-autocopy.js`](ss-save-autocopy.js) | Multi-tab save journal & bench/save-quit auto-flush protection so stale tabs cannot roll back newer progress. |
 | [`crashtrack.js`](crashtrack.js) | Deterministic diagnostics & crash root-cause classifier (`v5-1017`: WebGPU device loss, 4 GiB WASM OOM/fragmentation, OS RAM tab kill, network failure, video error) with 1-click auto-filled bug report URL builder. |
 | [`pause-on-blur.js`](pause-on-blur.js) | Automatic pause & WebAudio suspend on tab switch/minimize, plus input state cleanup when opening overlays. |
@@ -46,3 +47,11 @@ node scripts/build-ghpages.mjs \
 ```
 
 Serve `src/dist/local` over any HTTP static server (with `COOP`/`COEP` or standard headers matching your target host) or serve `src/` directly for unbundled local testing.
+
+### Loading local mods
+
+Keep the `mods/` folder beside the game files. In Settings → Modding, choose
+**Load Mods Folder** and select that folder. Browser security prevents a local
+HTML file from silently reading nearby files, so the folder must be selected by
+the player each session. Review JavaScript mods before loading; they execute
+with the same page privileges as the game.

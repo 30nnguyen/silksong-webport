@@ -692,7 +692,7 @@
     return value !== null && typeof value === "object";
   }
 
-  function toDatBytes(input) {
+  function normalizeSaveObject(input) {
     let object;
     if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
       const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -731,8 +731,12 @@
         "object (optionally wrapped in saveGameData).");
     }
 
+    return object;
+  }
+
+  function toDatBytes(input) {
     console.log("[ssSave] re-encrypting normalized player save.");
-    return encodeSave(JSON.stringify(object));
+    return encodeSave(JSON.stringify(normalizeSaveObject(input)));
   }
 
   function importSave(input, nameOrPath, onComplete) {
@@ -887,6 +891,10 @@
   }
 
   window.ssSave = {
+    decode: function (input) {
+      return JSON.stringify(normalizeSaveObject(input), null, 2);
+    },
+
     list: function () {
       const all = findSaves();
       if (!all.length) {

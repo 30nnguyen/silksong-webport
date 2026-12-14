@@ -44,6 +44,8 @@ Play *Hollow Knight: Silksong* in your browser (WebGPU & WebGL 2) with full HD a
 ## Bug Reports, Docs & Source
 
 - **1-Click Diagnostics:** Press `Ctrl + Shift + S` → **Report Bug** or **Diagnostics** → **Copy Report** (includes scene, GPU, memory breakdown, and errors).
+- **Local Mods:** Keep the `mods/` folder beside the updated game client, then use **Settings → Modding → Load Mods Folder**. Browser security requires selecting it explicitly. Mod JavaScript runs with full page access, so only load code you trust; see [`src/mods/README.md`](src/mods/README.md) for the API. The top-level `silksong.html` is a remote iframe launcher; it cannot load local mods until the updated client is deployed.
+- **Edit Cross-Device Saves:** In Settings, choose **Open Save in Editor**, select a `.dat` or `.json` backup, edit the decrypted JSON, and apply it to a slot. Back up the destination slot first; applying overwrites it.
 - **Docs:** **[Troubleshooting Guide](docs/TROUBLESHOOTING.md)** · **[Technical Deep Dive](docs/TECHNICAL_DEEP_DIVE.md)** · **[Changelog](docs/CHANGELOG.md)**
 - **Source Code:** Unobfuscated client, loader hooks, offline SW, save/rewind tools, and build scripts are in **[`src/`](src/)** *(copyrighted `Build/*.unityweb` and `StreamingAssets/` excluded)*.
 

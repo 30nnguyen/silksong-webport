@@ -27,6 +27,7 @@ const BOOTSTRAP_FILES = [
   'TemplateData/style.css',
   'crashtrack.js',
   'anim-trace.js',
+  'mod-api.js',
   'save-tools.js',
   'save-ui.js',
   'ss-save-autocopy.js',
@@ -389,6 +390,7 @@ async function main() {
   const jsSpecs = [
     { rel: 'crashtrack.js', profile: 'strong', seedOff: 1 },
     { rel: 'anim-trace.js', profile: 'strong', seedOff: 2 },
+    { rel: 'mod-api.js', profile: 'fast-strong', seedOff: 8 },
     { rel: 'save-tools.js', profile: 'fast-strong', seedOff: 3 },
     { rel: 'save-ui.js', profile: 'strong', seedOff: 4 },
     { rel: 'ss-save-autocopy.js', profile: 'fast-strong', seedOff: 5 },
