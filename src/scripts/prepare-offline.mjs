@@ -15,6 +15,7 @@ const BOOTSTRAP_FILES = Object.freeze([
   'TemplateData/style.css',
   'crashtrack.js',
   'anim-trace.js',
+  'mod-api.js',
   'save-tools.js',
   'save-ui.js',
   'ss-save-autocopy.js',
@@ -35,6 +36,8 @@ const REQUIRED_STAGED_FILES = Object.freeze([
   ...BOOTSTRAP_FILES,
   'sw.js',
   ...ENGINE_CONTENT_FILES,
+  'mods/README.md',
+  'mods/example-mod.js',
 ]);
 
 const OPTIONAL_SERVER_FILES = [

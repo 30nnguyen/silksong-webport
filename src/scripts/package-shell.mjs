@@ -16,6 +16,7 @@ const BOOTSTRAP_FILES = Object.freeze([
   'TemplateData/style.css',
   'crashtrack.js',
   'anim-trace.js',
+  'mod-api.js',
   'save-tools.js',
   'save-ui.js',
   'ss-save-autocopy.js',
@@ -37,6 +38,8 @@ const REQUIRED_FILES = new Set([
   'offline-manifest.json',
   'offline-content-manifest.json',
   ...ENGINE_CONTENT_FILES,
+  'mods/README.md',
+  'mods/example-mod.js',
 ]);
 
 const ALLOWED_FILES = new Set([
@@ -45,9 +48,11 @@ const ALLOWED_FILES = new Set([
   '404.html',
   'google23f0b005c6f469cd.html',
   'BingSiteAuth.xml',
+  'mods/README.md',
+  'mods/example-mod.js',
 ]);
 
-const ALLOWED_DIRECTORIES = new Set(['Build', 'TemplateData']);
+const ALLOWED_DIRECTORIES = new Set(['Build', 'TemplateData', 'mods']);
 
 function mimeFor(filePath) {
   switch (path.extname(filePath).toLowerCase()) {

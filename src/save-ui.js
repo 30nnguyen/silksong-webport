@@ -135,6 +135,14 @@
   }
   #ss-save-panel .ss-stat{font-size:11px;color:var(--ss-text,#e6edf3);line-height:1.4}
   #ss-save-panel .ss-stat-sub{font-size:10px;color:var(--ss-muted,#8b949e);line-height:1.35;margin-top:2px}
+  #ss-save-panel .ss-save-editor{
+    display:block;width:100%;min-height:180px;max-height:34vh;resize:vertical;box-sizing:border-box;
+    border:1px solid var(--ss-border,#262e3a);border-radius:6px;padding:8px;
+    background:#0b0d11;color:var(--ss-text,#e6edf3);
+    font:10px/1.4 var(--ss-mono,ui-monospace,Consolas,monospace);
+    white-space:pre;tab-size:2;
+  }
+  #ss-save-panel .ss-save-editor:focus{outline:none;border-color:var(--ss-accent,#58d5c9)}
   #ss-drop{
     margin-top:6px;border:1px dashed #323c4c;border-radius:6px;padding:9px 8px;
     text-align:center;color:var(--ss-muted,#8b949e);font-size:11px;
@@ -280,6 +288,9 @@
         if (error) {
           msg("Import failed: " + error.message, "err");
           return;
+        }
+        if (window.__ssEmitModEvent) {
+          window.__ssEmitModEvent("save:imported", { slot: slot, files: written || [] });
         }
         if (typeof onImported === "function") onImported();
         const names = (written || []).join(", ") || slot;
@@ -432,7 +443,42 @@
     const btnRefresh = el("button", { class: "ss-icon", title: "Refresh slot list", text: "↻" });
     const btnBackup = el("button", { class: "ss-primary", text: "Backup .dat" });
     const btnImport = el("button", { class: "ss-ghost", text: "Import file" });
+    const btnOpenEditor = el("button", { class: "ss-ghost", text: "Open Save in Editor" });
+    const editorInput = el("input", {
+      type: "file",
+      accept: ".dat,.bak,.json,.txt,application/octet-stream,application/json,text/plain",
+    });
+    editorInput.style.display = "none";
+    const saveEditor = el("textarea", {
+      class: "ss-save-editor",
+      "aria-label": "Save file JSON editor",
+      spellcheck: "false",
+      autocapitalize: "off",
+      autocomplete: "off",
+    });
+    saveEditor.hidden = true;
+    const btnApplyEditor = el("button", { class: "ss-primary", text: "Apply to Selected Slot" });
+    const editorCard = el("div", { class: "ss-card" }, [
+      el("div", { class: "ss-stat-sub", text: "Edit the decrypted save JSON. Keep the playerData object intact; applying replaces the selected slot." }),
+      saveEditor,
+      el("div", { class: "ss-row" }, [btnApplyEditor]),
+    ]);
+    editorCard.hidden = true;
     const drop = el("div", { id: "ss-drop", text: "Drop a .dat save file here", "aria-disabled": "false" });
+    const btnLoadMods = el("button", { id: "ss-btn-load-mods", class: "ss-ghost", text: "Load Mods Folder" });
+    const modsInput = el("input", {
+      type: "file",
+      accept: ".js,text/javascript",
+      multiple: "",
+      webkitdirectory: "",
+      directory: "",
+      "aria-label": "Choose a folder containing JavaScript mods",
+    });
+    modsInput.style.display = "none";
+    const modsHint = el("div", {
+      class: "ss-hint",
+      text: "Choose a folder to load its .js mods. Mods run with full access to this page; only load code you trust.",
+    });
     const rewindNote = el("div", {
       class: "ss-hint",
       text: "Checkpoints are written to each slot’s in-game Rewind (↺) menu.",
@@ -710,9 +756,16 @@
       el("div", { class: "ss-label", text: "Save Slot" }),
       el("div", { class: "ss-row" }, [slotSel, btnRefresh]),
       el("div", { class: "ss-row" }, [btnBackup, btnImport]),
+      el("div", { class: "ss-row" }, [btnOpenEditor]),
+      editorInput,
+      editorCard,
       drop,
       rewindNote,
       hidden,
+      el("div", { class: "ss-label", text: "Modding" }),
+      el("div", { class: "ss-row" }, [btnLoadMods]),
+      modsHint,
+      modsInput,
       el("div", { class: "ss-label", text: "Offline Play" }),
       offlineCard,
       el("div", { class: "ss-row" }, [btnCacheFull, btnVerifyCache]),
@@ -869,6 +922,7 @@
 
     updateImportControls = function () {
       btnImport.disabled = importBusy;
+      btnApplyEditor.disabled = importBusy;
       hidden.disabled = importBusy;
       drop.inert = importBusy;
       drop.setAttribute("aria-disabled", String(importBusy));
@@ -884,6 +938,80 @@
     btnBackup.addEventListener("click", function () { doBackup(slotSel.value); });
     btnImport.addEventListener("click", function () {
       if (!importBusy) hidden.click();
+    });
+    btnOpenEditor.addEventListener("click", function () {
+      if (!importBusy) editorInput.click();
+    });
+    editorInput.addEventListener("change", function () {
+      const file = editorInput.files && editorInput.files[0];
+      if (!file) return;
+      if (file.size > 15 * 1024 * 1024) {
+        msg("Save file is too large to edit in-browser (15 MiB maximum).", "err");
+        editorInput.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        try {
+          if (!window.ssSave || typeof window.ssSave.decode !== "function") {
+            throw new Error("Save editor is unavailable.");
+          }
+          saveEditor.value = window.ssSave.decode(reader.result);
+          saveEditor.hidden = false;
+          editorCard.hidden = false;
+          msg("Opened " + file.name + " for editing. Choose a slot, then apply when ready.", "ok");
+        } catch (error) {
+          msg("Could not open save for editing: " + (error && error.message ? error.message : error), "err");
+        }
+      };
+      reader.onerror = function () { msg("Could not read save file.", "err"); };
+      if (/\.(?:dat|bak)$/i.test(file.name)) reader.readAsArrayBuffer(file);
+      else reader.readAsText(file);
+      editorInput.value = "";
+    });
+    btnApplyEditor.addEventListener("click", function () {
+      if (importBusy) return;
+      if (!window.ssSave || typeof window.ssSave.decode !== "function") {
+        return msg("Save editor is unavailable.", "err");
+      }
+      let normalized;
+      try {
+        normalized = window.ssSave.decode(saveEditor.value);
+      } catch (error) {
+        return msg("Save JSON is invalid: " + (error && error.message ? error.message : error), "err");
+      }
+      const slot = slotSel.value;
+      if (!window.confirm("Replace " + slot + " with these edited save contents? Back up the slot first if you may want to undo this.")) {
+        return;
+      }
+      setImportBusy(true);
+      performImport(normalized, "edited save JSON", slot, function () { refreshSlots(slotSel); });
+    });
+    btnLoadMods.addEventListener("click", function () {
+      if (!window.ssMods || typeof window.ssMods.loadFiles !== "function") {
+        return msg("Mod API is unavailable.", "err");
+      }
+      if (!window.confirm("JavaScript mods can read and change anything in this game page. Only load mods you trust. Continue?")) {
+        return;
+      }
+      modsInput.click();
+    });
+    modsInput.addEventListener("change", function () {
+      if (!modsInput.files || !modsInput.files.length) return;
+      btnLoadMods.disabled = true;
+      msg("Loading selected mods…");
+      window.ssMods.loadFiles(modsInput.files).then(function (result) {
+        const parts = [];
+        if (result.plugins.length) parts.push("registered " + result.plugins.join(", "));
+        if (result.loadedFiles.length) parts.push(result.loadedFiles.length + " file(s) loaded");
+        if (result.errors.length) parts.push(result.errors.join("\n"));
+        msg(parts.length ? parts.join(" — ") : "No new mods were registered.", result.errors.length ? "warn" : "ok");
+      }).catch(function (error) {
+        msg("Could not load mods: " + (error && error.message ? error.message : error), "err");
+      }).finally(function () {
+        btnLoadMods.disabled = false;
+        modsInput.value = "";
+      });
     });
 
     hidden.addEventListener("change", function () {
@@ -1050,6 +1178,7 @@
       btnReloadCache.disabled = true;
       msg("Clearing offline cache in-place (saves untouched)…", "");
       window.ssOffline.clearCache().then(function (st) {
+        if (window.__ssEmitModEvent) window.__ssEmitModEvent("offline-cache:cleared", st);
         msg("Cleared " + (st.deletedCaches || 0) + " cache bucket(s) without reloading tab.", "ok");
       }).catch(function (err) {
         msg("Clear cache failed: " + (err && err.message ? err.message : err), "err");
@@ -1066,6 +1195,7 @@
       btnFreeMem.disabled = true;
       msg("Reclaiming unused assets & GC in-place (no tab reload)…", "");
       window.__ssReclaimMemory("manual").then(function (res) {
+        if (window.__ssEmitModEvent) window.__ssEmitModEvent("memory:cleaned", res);
         const bits = [];
         if (res.oomBeforePct !== null && res.oomAfterPct !== null) {
           bits.push("OOM Left " + res.oomBeforePct.toFixed(1) + "% → " + res.oomAfterPct.toFixed(1) + "%");

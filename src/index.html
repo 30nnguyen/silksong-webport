@@ -10,6 +10,8 @@
     <script src="crashtrack.js"></script>
     <!-- Bind-animation loop diagnostic: wraps console.* BEFORE Unity so it captures all engine output. -->
     <script src="anim-trace.js"></script>
+    <!-- Explicitly selected local mods register against the public ssMods lifecycle API. -->
+    <script src="mod-api.js"></script>
     <!-- Save import/export: ssSave helpers + on-page panel (bottom-right). -->
     <script src="save-tools.js"></script>
     <script src="save-ui.js"></script>
@@ -1125,6 +1127,9 @@ Promise.all([
       unityInstance = inst;
       window.unityInstance = inst;
       if (window.__ssOnEngineCreated) window.__ssOnEngineCreated();
+      if (window.__ssEmitModEvent) {
+        window.__ssEmitModEvent("game:ready", { version: 1 });
+      }
       console.log("[harness] Unity instance ready");
       (function initWakeLock() {
         if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") return;
